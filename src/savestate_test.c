@@ -52,6 +52,9 @@ static void make_tree(const char **names, int n)
 		struct graph_elements *g = calloc(1, sizeof(*g));
 		struct hostinfo *h = calloc(1, sizeof(*h));
 
+		h->hostname = (unsigned char *)"localhost";
+		h->type = SYSM_TYPE_TCP;
+		h->port = 80;
 		g->data = h;
 		g->unique_name = (unsigned char *)strdup(names[i]);
 		e->value = g;
@@ -171,9 +174,9 @@ static void test_partial_and_unknown_fields(void)
 	char body[512], hdr[128];
 	struct hostinfo *h;
 
-	header(hdr, sizeof(hdr), 1, 60, 1);
+	header(hdr, sizeof(hdr), 2, 60, 1);
 	snprintf(body, sizeof(body),
-		"%sdownct=5 somethingnew=12345 name=core\n", hdr);
+		"%starget=1:80:localhost downct=5 somethingnew=12345 name=core\n", hdr);
 	writefile(body);
 
 	make_tree(names, 1);
@@ -200,9 +203,18 @@ static void test_rejections(void)
 	check(find("core")->downct == 0, "garbage is ignored");
 	free_tree_local();
 
+	/* Name-only state cannot identify the monitored endpoint. */
+	header(hdr, sizeof(hdr), 1, 60, 1);
+	snprintf(body, sizeof(body), "%sdownct=9 acked=1 name=core\n", hdr);
+	writefile(body);
+	make_tree(names, 1);
+	load_state(statepath);
+	check(!find("core")->acked && !find("core")->downct, "skip v1 state");
+	free_tree_local();
+
 	/* a version this daemon does not write */
 	header(hdr, sizeof(hdr), 99, 60, 1);
-	snprintf(body, sizeof(body), "%sdownct=5 name=core\n", hdr);
+	snprintf(body, sizeof(body), "%starget=1:80:localhost downct=5 name=core\n", hdr);
 	writefile(body);
 	make_tree(names, 1);
 	load_state(statepath);
@@ -210,8 +222,8 @@ static void test_rejections(void)
 	free_tree_local();
 
 	/* older than the daemon is willing to believe */
-	header(hdr, sizeof(hdr), 1, 48 * 60 * 60, 1);
-	snprintf(body, sizeof(body), "%sdownct=5 name=core\n", hdr);
+	header(hdr, sizeof(hdr), 2, 48 * 60 * 60, 1);
+	snprintf(body, sizeof(body), "%starget=1:80:localhost downct=5 name=core\n", hdr);
 	writefile(body);
 	make_tree(names, 1);
 	load_state(statepath);
@@ -219,8 +231,8 @@ static void test_rejections(void)
 	free_tree_local();
 
 	/* truncated mid-line, as a full disk would leave it */
-	header(hdr, sizeof(hdr), 1, 60, 2);
-	snprintf(body, sizeof(body), "%sdownct=5 name=core\ndownct=9 upc", hdr);
+	header(hdr, sizeof(hdr), 2, 60, 2);
+	snprintf(body, sizeof(body), "%starget=1:80:localhost downct=5 name=core\ndownct=9 upc", hdr);
 	writefile(body);
 	make_tree(names, 1);
 	load_state(statepath);
@@ -229,8 +241,8 @@ static void test_rejections(void)
 	free_tree_local();
 
 	/* a line with no name is not attributable to anything */
-	header(hdr, sizeof(hdr), 1, 60, 1);
-	snprintf(body, sizeof(body), "%sdownct=5 upct=2\n", hdr);
+	header(hdr, sizeof(hdr), 2, 60, 1);
+	snprintf(body, sizeof(body), "%starget=1:80:localhost downct=5 upct=2\n", hdr);
 	writefile(body);
 	make_tree(names, 1);
 	load_state(statepath);
@@ -264,6 +276,33 @@ static void test_unknown_object(void)
 	load_state(statepath);
 	check(find("core")->downct == 6, "the known object is restored");
 	check(find("brandnew")->downct == 0, "a new object starts clean");
+	free_tree_local();
+}
+
+static void test_replaced_target(void)
+{
+	const char *names[] = { "port", "address", "type", "same" };
+	int i;
+
+	make_tree(names, 4);
+	for (i = 0; i < 4; i++) {
+		struct hostinfo *h = find(names[i]);
+		h->acked = h->contacted = TRUE;
+		h->downct = 9;
+	}
+	save_state(statepath);
+	free_tree_local();
+	make_tree(names, 4);
+	find("port")->port = 8080;
+	find("address")->hostname = (unsigned char *)"127.0.0.2";
+	find("type")->type = SYSM_TYPE_UDP;
+	load_state(statepath);
+	for (i = 0; i < 3; i++) {
+		struct hostinfo *h = find(names[i]);
+		check(!h->acked && !h->contacted && !h->downct, "new target starts clean");
+	}
+	check(find("same")->acked && find("same")->contacted &&
+	    find("same")->downct == 9, "unchanged target keeps its outage");
 	free_tree_local();
 }
 
@@ -323,6 +362,7 @@ int main(void)
 	test_partial_and_unknown_fields();
 	test_rejections();
 	test_unknown_object();
+	test_replaced_target();
 	test_checkpoint_pacing();
 
 	unlink(statepath);

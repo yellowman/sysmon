@@ -260,7 +260,10 @@ for something it has already reported.
 A checkpoint older than twelve hours is ignored: it describes a network
 that has probably changed, and consecutive-failure counts from then mean
 nothing. Objects the checkpoint has never heard of - newly added, or
-renamed - start clean.
+renamed - start clean. The object name, configured address, check type
+and port must all match before sysmond restores an outage or acknowledgment.
+The first start with version 2 checkpoints ignores older name-only files.
+An ongoing outage can therefore trigger a fresh notification after upgrade.
 
 .SH OBJECT DEFINITIONS
 Objects are defined using the following syntax:

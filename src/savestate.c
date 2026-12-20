@@ -19,11 +19,9 @@
  * survive when the config is reloaded underneath us", and a restart is the
  * same question with a gap in the middle.
  *
- * Nothing structural: the config supplies hostnames, types, ports,
- * dependencies, thresholds and contacts on the way back up. Nothing
- * secret either, which is a change - the old state dump went through
- * send_object_xml() and so wrote SNMP community strings and RADIUS
- * secrets to disk, for a file nothing ever read.
+ * The configured hostname, check type and port identify the target.
+ * They are used only to match records. The config remains authoritative.
+ * Version 1 recorded only a name, so it cannot distinguish replacements.
  *
  * WHY NOT XML
  *
@@ -36,8 +34,8 @@
  *
  * FORMAT
  *
- *   sysmon-state 1 <written> <objects>
- *   lastcheck=0 downct=0 upct=42 ... name=core router
+ *   sysmon-state 2 <written> <objects>
+ *   target=1:80:router.example lastcheck=0 downct=0 upct=42 ... name=core router
  *
  * The name comes last and takes the rest of the line, because an object
  * name may contain spaces and nothing else on the line may. Unknown keys
@@ -48,7 +46,7 @@
 #include "config.h"
 
 #define STATE_MAGIC	"sysmon-state"
-#define STATE_VERSION	1
+#define STATE_VERSION	2
 
 /*
  * How old a checkpoint may be and still be worth having.
@@ -87,6 +85,7 @@
 struct saved_state {
 	unsigned int seen;
 	char *name;
+	char *target;
 	unsigned int lastcheck;
 	unsigned long downct;
 	unsigned long upct;
@@ -144,13 +143,14 @@ static long write_state(const char *path)
 		struct hostinfo *d;
 
 		if (here->value == NULL || here->value->data == NULL ||
-			here->value->unique_name == NULL)
+			here->value->unique_name == NULL || here->value->data->hostname == NULL)
 			continue;
 		d = here->value->data;
 
-		fprintf(fh, "lastcheck=%u downct=%lu upct=%lu totalchecked=%lu "
+		fprintf(fh, "target=%u:%u:%s lastcheck=%u downct=%lu upct=%lu totalchecked=%lu "
 			"totaldown=%lu contacted=%d acked=%d lastcontacted=%lld "
 			"deathtime=%lld last_up=%lld last_recovery=%lld name=%s\n",
+			d->type, d->port, d->hostname,
 			d->lastcheck, d->downct, d->upct, d->totalchecked,
 			d->totaldown, d->contacted ? 1 : 0, d->acked ? 1 : 0,
 			(long long)d->lastcontacted, (long long)d->deathtime,
@@ -158,7 +158,8 @@ static long write_state(const char *path)
 			here->value->unique_name);
 	}
 
-	if (fclose(fh) != 0)
+	int failed = ferror(fh);
+	if (fclose(fh) != 0 || failed)
 	{
 		print_err(1, "save_state: cannot finish writing %s", tmp);
 		unlink(tmp);
@@ -227,6 +228,8 @@ static void free_saved(struct saved_state *head)
 		next = head->next;
 		if (head->name != NULL)
 			FREE(head->name);
+		if (head->target != NULL)
+			FREE(head->target);
 		FREE(head);
 		head = next;
 	}
@@ -309,8 +312,14 @@ static struct saved_state *read_state(const char *path, time_t now)
 		char *p, *key, *val;
 		char *nl = strchr(line, '\n');
 
-		if (nl != NULL)
-			*nl = '\0';
+		if (nl == NULL) {
+			/* Never restore a truncated name or the tail of a long row. */
+			int ch;
+			while ((ch = fgetc(fh)) != EOF && ch != '\n')
+				;
+			continue;
+		}
+		*nl = '\0';
 		if (line[0] == '\0')
 			continue;
 
@@ -331,6 +340,8 @@ static struct saved_state *read_state(const char *path, time_t now)
 			   that wrote it. */
 			if (strcmp(key, "name") == 0)
 				s->name = STRDUP((unsigned char *)val, "savestate:name");
+			else if (strcmp(key, "target") == 0 && s->target == NULL)
+				s->target = STRDUP(val, "savestate:target");
 			else if (strcmp(key, "lastcheck") == 0)
 			{
 				s->lastcheck = (unsigned int)strtoul(val, NULL, 10);
@@ -388,9 +399,9 @@ static struct saved_state *read_state(const char *path, time_t now)
 			}
 		}
 
-		if (s->name == NULL)
+		if (s->name == NULL || s->target == NULL)
 		{
-			FREE(s);
+			free_saved(s);
 			continue;
 		}
 		s->next = head;
@@ -403,12 +414,18 @@ static struct saved_state *read_state(const char *path, time_t now)
 /*
  * Put the saved state back onto a freshly loaded tree.
  *
- * Matched by unique_name, which is the same key SIGHUP matching uses and
- * the same one a sysmon-web stores everything under. An object that is
- * not in the checkpoint - newly added to the config, or renamed - simply
- * starts clean, which is the correct answer for something the daemon has
- * never checked.
+ * Use the same identity as find_match() during a reload. An object
+ * name can be reused for a different service between restarts.
  */
+static bool same_target(const char *target, const struct hostinfo *host)
+{
+	char prefix[64];
+	int n = snprintf(prefix, sizeof(prefix), "%u:%u:", host->type, host->port);
+	return n > 0 && (size_t)n < sizeof(prefix) &&
+	    strncmp(target, prefix, n) == 0 &&
+	    strcmp(target + n, (const char *)host->hostname) == 0;
+}
+
 void load_state(const char *path)
 {
 	struct saved_state *saved, *s;
@@ -426,12 +443,13 @@ void load_state(const char *path)
 	for (here = currenthead; here != NULL; here = here->next)
 	{
 		if (here->value == NULL || here->value->data == NULL ||
-			here->value->unique_name == NULL)
+			here->value->unique_name == NULL || here->value->data->hostname == NULL)
 			continue;
 
 		for (s = saved; s != NULL; s = s->next)
 		{
-			if (strcmp(s->name, (char *)here->value->unique_name) != 0)
+			if (strcmp(s->name, (char *)here->value->unique_name) != 0 ||
+			    !same_target(s->target, here->value->data))
 				continue;
 
 			/* Only what the line actually carried. */
