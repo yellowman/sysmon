@@ -279,6 +279,43 @@ static void test_unknown_object(void)
 	free_tree_local();
 }
 
+static void test_legacy_upgrade(void)
+{
+	const char *names[] = { "same host", "replaced" };
+	char hdr[128], body[1024], map[600];
+	struct hostinfo *h;
+
+	snprintf(map, sizeof(map), "%s.targets", statepath);
+	make_tree(names, 2);
+	check(prepare_state_upgrade(statepath) == 2, "snapshot both old targets");
+	free_tree_local();
+
+	/* The old daemon writes its final counters after the map is made. */
+	header(hdr, sizeof(hdr), 1, 0, 2);
+	snprintf(body, sizeof(body), "%slastcheck=4 downct=12 acked=1 contacted=1 "
+	    "deathtime=12345 lastcontacted=12500 name=same host\n"
+	    "lastcheck=1 downct=9 acked=1 contacted=1 name=replaced\n", hdr);
+	writefile(body);
+	make_tree(names, 2);
+	find("replaced")->port = 443;
+	load_state(statepath);
+	h = find("same host");
+	check(h->lastcheck == 4 && h->downct == 12 && h->acked && h->contacted &&
+	    h->deathtime == 12345 && h->lastcontacted == 12500,
+	    "preserve legacy outage and notification history");
+	h = find("replaced");
+	check(!h->acked && !h->contacted && !h->downct, "do not transfer a legacy outage");
+	save_state(statepath);
+	check(access(map, F_OK) != 0, "retire the map after successful v2 save");
+	free_tree_local();
+
+	make_tree(names, 2);
+	load_state(statepath);
+	check(find("same host")->deathtime == 12345 && find("same host")->acked,
+	    "second restart needs no map");
+	free_tree_local();
+}
+
 static void test_replaced_target(void)
 {
 	const char *names[] = { "port", "address", "type", "same" };
@@ -363,6 +400,7 @@ int main(void)
 	test_rejections();
 	test_unknown_object();
 	test_replaced_target();
+	test_legacy_upgrade();
 	test_checkpoint_pacing();
 
 	unlink(statepath);

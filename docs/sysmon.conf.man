@@ -262,8 +262,14 @@ that has probably changed, and consecutive-failure counts from then mean
 nothing. Objects the checkpoint has never heard of - newly added, or
 renamed - start clean. The object name, configured address, check type
 and port must all match before sysmond restores an outage or acknowledgment.
-The first start with version 2 checkpoints ignores older name-only files.
-An ongoing outage can therefore trigger a fresh notification after upgrade.
+Before upgrading from version 1 checkpoints, run the new binary with
+.B \-\-prepare-upgrade
+while the old daemon still runs with its original configuration.
+Then stop the old daemon gracefully and start the new one.
+The temporary sysmond.state.targets file identifies the checks in the
+final name-only checkpoint. Without this file, sysmond cannot verify
+those identities and starts clean. The first version 2 save removes the
+temporary file. Subsequent restarts require no preparation.
 
 .SH OBJECT DEFINITIONS
 Objects are defined using the following syntax:

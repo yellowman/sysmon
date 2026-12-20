@@ -1127,6 +1127,7 @@ const char *sysmon_statefile(void);
    hard_copy() already carries across a SIGHUP; nothing structural and
    nothing secret. Saved at shutdown, checkpointed from the watch loop
    in between, read back at startup. */
+long prepare_state_upgrade(const char *);
 void save_state(const char *);
 void checkpoint_state(time_t, const char *);
 void load_state(const char *);

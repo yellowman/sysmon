@@ -45,6 +45,7 @@ unsigned short int use_ping_helper = 0;  /* Use setuid helper for ICMP/ICMPv6 */
 char configfile[CONFIGFILE_SIZE]; /* config file path */
 bool donotify = 1; /* Do notifies - a value of 0 doesn't notify contacts */
 int dofork = 0; /* 0 = fork, 1 = don't */
+static bool prepare_upgrade = FALSE;
 bool ckconfigonly = FALSE; /* 0 = normal, 1 = just check config then exit */
 bool send_reload_sig = FALSE; /* false = no send sighup to pid listed in /etc/sysmond.pid */
 bool paused = FALSE; /* false = do not suspend monitoring */
@@ -279,6 +280,7 @@ void usage ()
 	fprintf(stderr,"  -w             : Toggle warning messages\n");
 	fprintf(stderr,"  -D             : Toggle debug messages\n");
 	fprintf(stderr,"  -M             : Toggle memory debugging\n");
+	fprintf(stderr,"  --prepare-upgrade  Save target identities before stopping a legacy daemon\n");
 	fprintf(stderr,"  -t             : Test/check config file then exit\n");
 	fprintf(stderr,"  -p #           : Change port number listening on (0 to disable)\n");
 	fprintf(stderr,"  -q             : Quiet\n");
@@ -391,6 +393,12 @@ void cmdline(int argc, char **argv, char *conf_file, int *listenport)
 					quiet = TRUE;
 					break;
 				case '-': /* gnu style args */
+					if (strcmp(argv[x]+2, "prepare-upgrade") == 0) {
+						prepare_upgrade = TRUE;
+						ckconfigonly = TRUE;
+						do_syslog = FALSE;
+						break;
+					}
 					if (strcmp(argv[x]+2, "version") == 0)
 					{
 						fprintf(stdout, "%s\n", SYSM_VERS);
@@ -2213,6 +2221,50 @@ void do_tree_periodic(time_t now)
 }
 
 
+/* The v1 checkpoint itself has no target identity. Take the map while
+ * the old process is still running, before changing its configuration.
+ * If its inputs changed since launch we cannot infer what it loaded. */
+static int prepare_legacy_targets(void)
+{
+	struct stat pidstat, st;
+	char link[PATH_MAX];
+	FILE *fp;
+	long count;
+	int pid, i;
+
+	fp = fopen(sysmon_pidfile(), "r");
+	if (!fp || fstat(fileno(fp), &pidstat) < 0 ||
+	    fscanf(fp, "%d", &pid) != 1 || pid <= 1 || kill(pid, 0) != 0) {
+		if (fp) fclose(fp);
+		fprintf(stderr, "Could not verify the running daemon PID\n");
+		return 1;
+	}
+	fclose(fp);
+	if (confset_count() == 0)
+		return 1;
+	for (i = 0; i < confset_count(); i++) {
+		if (stat(confset_path(i), &st) != 0 ||
+		    st.st_mtime > pidstat.st_mtime || st.st_ctime > pidstat.st_mtime) {
+			fprintf(stderr, "Config changed since launch. Cannot verify old targets.\n");
+			return 1;
+		}
+	}
+	if (confgen_generation() != 0) {
+		snprintf(link, sizeof(link), "%s/current", confgen_statedir());
+		if (lstat(link, &st) != 0 || st.st_ctime > pidstat.st_mtime) {
+			fprintf(stderr, "Managed generation changed since launch.\n");
+			return 1;
+		}
+	}
+	if (revoke_root_if_necessary() != 0)
+		return 1;
+	count = prepare_state_upgrade(path_savestate);
+	if (count < 1)
+		return 1;
+	fprintf(stderr, "Saved %ld pre-upgrade target identities for PID %d\n", count, pid);
+	return 0;
+}
+
 /* The main part of the program */
 int main(int argc, char **argv)
 {
@@ -2359,6 +2411,13 @@ int main(int argc, char **argv)
 	{
 		print_err(1, "WARNING: one object has %d nei/adj and maxqueued is %d, may cause trouble",
 			max_numnei, maxqueued);
+	}
+
+	if (prepare_upgrade) {
+		if (send_stop_sig || send_pause_sig || send_reload_sig ||
+		    badconfig || !currenthead || !configed_root)
+			return 1;
+		return prepare_legacy_targets();
 	}
 
 	/* XXX: can this be done before parsing the config? */

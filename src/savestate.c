@@ -47,6 +47,7 @@
 
 #define STATE_MAGIC	"sysmon-state"
 #define STATE_VERSION	2
+#define TARGET_MAGIC	"sysmon-targets"
 
 /*
  * How old a checkpoint may be and still be worth having.
@@ -114,9 +115,10 @@ struct saved_state {
  * success: this also runs every few minutes from the watch loop, and a
  * routine checkpoint is not news.
  */
-static long write_state(const char *path)
+static long write_snapshot(const char *path, bool targets)
 {
-	char tmp[PATH_MAX + 8];
+	char tmp[PATH_MAX + 16];
+	int fd;
 	FILE *fh;
 	struct all_elements_list *here;
 	unsigned long count = 0;
@@ -127,16 +129,22 @@ static long write_state(const char *path)
 	for (here = currenthead; here != NULL; here = here->next)
 		count++;
 
-	snprintf(tmp, sizeof(tmp), "%s.new", path);
-	fh = fopen(tmp, "w");
-	if (fh == NULL)
+	snprintf(tmp, sizeof(tmp), "%s.XXXXXXXX", path);
+	fd = mkstemp(tmp);
+	if (fd < 0 || (fh = fdopen(fd, "w")) == NULL)
 	{
+		if (fd >= 0) {
+			int saved = errno;
+			close(fd);
+			unlink(tmp);
+			errno = saved;
+		}
 		print_err(1, "save_state: cannot write %s: %s", tmp, strerror(errno));
 		return -1;
 	}
 
-	fprintf(fh, "%s %d %lld %lu\n", STATE_MAGIC, STATE_VERSION,
-		(long long)time(NULL), count);
+	fprintf(fh, "%s %d %lld %lu\n", targets ? TARGET_MAGIC : STATE_MAGIC,
+		STATE_VERSION, (long long)time(NULL), count);
 
 	for (here = currenthead; here != NULL; here = here->next)
 	{
@@ -147,10 +155,14 @@ static long write_state(const char *path)
 			continue;
 		d = here->value->data;
 
-		fprintf(fh, "target=%u:%u:%s lastcheck=%u downct=%lu upct=%lu totalchecked=%lu "
+		fprintf(fh, "target=%u:%u:%s ", d->type, d->port, d->hostname);
+		if (targets) {
+			fprintf(fh, "name=%s\n", here->value->unique_name);
+			continue;
+		}
+		fprintf(fh, "lastcheck=%u downct=%lu upct=%lu totalchecked=%lu "
 			"totaldown=%lu contacted=%d acked=%d lastcontacted=%lld "
 			"deathtime=%lld last_up=%lld last_recovery=%lld name=%s\n",
-			d->type, d->port, d->hostname,
 			d->lastcheck, d->downct, d->upct, d->totalchecked,
 			d->totaldown, d->contacted ? 1 : 0, d->acked ? 1 : 0,
 			(long long)d->lastcontacted, (long long)d->deathtime,
@@ -173,6 +185,30 @@ static long write_state(const char *path)
 		return -1;
 	}
 	return (long)count;
+}
+
+/* Capture identities only. The running old daemon still owns the
+ * checkpoint and will save its final counters at graceful shutdown. */
+long prepare_state_upgrade(const char *path)
+{
+	char targets[PATH_MAX];
+
+	if (!path || !currenthead ||
+	    snprintf(targets, sizeof(targets), "%s.targets", path) >= sizeof(targets))
+		return -1;
+	return write_snapshot(targets, TRUE);
+}
+
+static long write_state(const char *path)
+{
+	char targets[PATH_MAX];
+	long count = write_snapshot(path, FALSE);
+
+	/* Keep the map until a complete version 2 checkpoint is in place,
+	 * including across a crash during the first ten minutes. */
+	if (count >= 0 && snprintf(targets, sizeof(targets), "%s.targets", path) < sizeof(targets))
+		unlink(targets);
+	return count;
 }
 
 /*
@@ -269,11 +305,13 @@ static char *next_pair(char *p, char **key, char **val)
 	return (sp != NULL) ? sp + 1 : NULL;
 }
 
-static struct saved_state *read_state(const char *path, time_t now)
+static struct saved_state *read_state(const char *path, time_t now, bool identities)
 {
 	FILE *fh;
 	char line[LARGE_TEMPBUF_SIZE];
-	struct saved_state *head = NULL;
+	struct saved_state *head = NULL, *targets = NULL;
+	char magic[32];
+	unsigned long rows = 0;
 	int version = 0;
 	long long written = 0;
 	unsigned long claimed = 0;
@@ -283,27 +321,40 @@ static struct saved_state *read_state(const char *path, time_t now)
 		return NULL; /* no checkpoint is normal - a first start */
 
 	if (fgets(line, sizeof(line), fh) == NULL ||
-		sscanf(line, STATE_MAGIC " %d %lld %lu",
-			&version, &written, &claimed) != 3)
+		sscanf(line, "%31s %d %lld %lu",
+			magic, &version, &written, &claimed) != 4 ||
+		strcmp(magic, identities ? TARGET_MAGIC : STATE_MAGIC) != 0)
 	{
 		print_err(1, "load_state: %s is not a state file; ignoring it", path);
 		fclose(fh);
 		return NULL;
 	}
-	if (version != STATE_VERSION)
+	if (version != STATE_VERSION && (identities || version != 1))
 	{
 		print_err(1, "load_state: %s is version %d, this daemon writes %d; "
 			"starting clean", path, version, STATE_VERSION);
 		fclose(fh);
 		return NULL;
 	}
-	if (now - (time_t)written > STATE_MAX_AGE)
+	if (written > now || written < (long long)now - STATE_MAX_AGE)
 	{
 		print_err(1, "load_state: %s is %lld hours old; starting clean rather "
 			"than acting on it", path,
 			(long long)((now - (time_t)written) / 3600));
 		fclose(fh);
 		return NULL;
+	}
+
+	if (version == 1) {
+		char map[PATH_MAX];
+		/* An identity map must predate the final legacy checkpoint. */
+		if (snprintf(map, sizeof(map), "%s.targets", path) < sizeof(map))
+			targets = read_state(map, (time_t)written, TRUE);
+		if (targets == NULL) {
+			print_err(1, "load_state: no usable pre-upgrade target map for %s", path);
+			fclose(fh);
+			return NULL;
+		}
 	}
 
 	while (fgets(line, sizeof(line), fh) != NULL)
@@ -340,7 +391,7 @@ static struct saved_state *read_state(const char *path, time_t now)
 			   that wrote it. */
 			if (strcmp(key, "name") == 0)
 				s->name = STRDUP((unsigned char *)val, "savestate:name");
-			else if (strcmp(key, "target") == 0 && s->target == NULL)
+			else if (version == STATE_VERSION && strcmp(key, "target") == 0 && s->target == NULL)
 				s->target = STRDUP(val, "savestate:target");
 			else if (strcmp(key, "lastcheck") == 0)
 			{
@@ -399,6 +450,15 @@ static struct saved_state *read_state(const char *path, time_t now)
 			}
 		}
 
+		if (s->name && targets) {
+			struct saved_state *id;
+			for (id = targets; id; id = id->next) {
+				if (strcmp(s->name, id->name) == 0) {
+					s->target = STRDUP(id->target, "savestate:legacy target");
+					break;
+				}
+			}
+		}
 		if (s->name == NULL || s->target == NULL)
 		{
 			free_saved(s);
@@ -406,6 +466,13 @@ static struct saved_state *read_state(const char *path, time_t now)
 		}
 		s->next = head;
 		head = s;
+		rows++;
+	}
+	free_saved(targets);
+	if (ferror(fh) || ((identities || version == 1) && rows != claimed)) {
+		print_err(1, "load_state: incomplete upgrade input %s", path);
+		free_saved(head);
+		head = NULL;
 	}
 	fclose(fh);
 	return head;
@@ -436,7 +503,7 @@ void load_state(const char *path)
 	if (path == NULL || *path == '\0' || currenthead == NULL)
 		return;
 
-	saved = read_state(path, now);
+	saved = read_state(path, now, FALSE);
 	if (saved == NULL)
 		return;
 

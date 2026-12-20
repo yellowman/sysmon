@@ -7,6 +7,7 @@ sysmond \- System Monitoring Utility
 .SH SYNOPSIS
 .B sysmond
 .RB [ " \-d " ]
+.RB [ " \-\-prepare-upgrade " ]
 .RB [ " \-f "
 .I config-file
 ]
@@ -58,6 +59,15 @@ Primarily used for debugging only
 .B "\-t"
 This option will test the configuration file then exit rather than
 starting the monitoring daemon.
+.TP
+.B "\-\-prepare-upgrade"
+Run once with the new binary and the running daemon's configuration
+before stopping a version 1 checkpoint writer. This command records the
+configured targets in sysmond.state.targets and exits without starting
+checks. It refuses to guess identities if the configuration changed
+since startup. Leave the configuration unchanged until the old daemon
+has stopped gracefully. Start the replacement promptly, within the
+twelve-hour checkpoint window. Use the same state directory.
 .TP
 .B "\-v"
 Print version and exit.
