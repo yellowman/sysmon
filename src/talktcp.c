@@ -3,12 +3,6 @@
 
 extern struct clientstatus *clienthead;
 
-/* handle sig pipes instead of killing process */
-void
-handle_sig_pipe()
-{
-}
-
 int is_open(int fd)
 /* check to see if the socket is ready for IO -- usually called once
    open_host returns 10 (Connection in progress)  It will return
@@ -135,12 +129,9 @@ int sendline(int fd, char *buffer)
 	int val = -1;
 	char *space;
 
-	signal(SIGPIPE, handle_sig_pipe); /* set signal handler if there is
-			a problem */
 	space = MALLOC(strlen(buffer)+3, "sendline-temp buffer"); /* allocate memory for buffer */
 	if (space == NULL) {
 		print_err(1, "talktcp.c: MALLOC failed for sendline buffer");
-		signal(SIGPIPE, SIG_DFL);
 		return -1;
 	}
 	memset(space, 0, strlen(buffer)+3);
@@ -152,7 +143,6 @@ int sendline(int fd, char *buffer)
 		if (debug)
 			perror("sendline:write");
 	}
-	signal(SIGPIPE, SIG_DFL); /* set signal type back to default */
 	FREE(space); /* free the memory */
 	return val; /* return the number of bytes written */
 }

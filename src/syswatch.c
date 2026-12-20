@@ -2314,6 +2314,8 @@ int main(int argc, char **argv)
 	}
 	boottime = time(NULL);
 
+	/* A disconnected peer must be handled as an I/O error. */
+	signal(SIGPIPE, SIG_IGN);
 	myname = argv[0];
 	dnslog_last_log = boottime;
 

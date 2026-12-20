@@ -315,6 +315,8 @@ int	main(int argc, char **argv)
 	char tempbuf[TEMPBUF_SIZE];
 #endif /* NICEINTERFACE */
 
+	/* A disconnected peer must be handled as an I/O error. */
+	signal(SIGPIPE, SIG_IGN);
 	myname = argv[0]; /* save myname */
 
 	temp = getenv("SYSMON_HOST");
