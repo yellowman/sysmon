@@ -1330,99 +1330,30 @@ void handle_retval(struct monitorent *handle_this, time_t now)
 		object_changed(handle_this->checkent);
 	}
 
-	/* Do necessary post-check status stuff */
-
-	/* check to see if the service came up */
-	if ((handle_this->retval == SYSM_OK) &&
-		(handle_this->checkent->contacted == TRUE) &&
-		(handle_this->checkent->lastcheck != SYSM_OK))
+	/* Report every change of reason, but count one continuous outage
+	 * until a successful check. Alternating failures still count. */
+	struct hostinfo *host = handle_this->checkent;
+	int previous = host->lastcheck;
+	host->lastcheck = handle_this->retval;
+	if (host->lastcheck != SYSM_OK)
 	{
-		/* if so, set the state */
-		handle_this->checkent->lastcheck = handle_this->retval;
-
-		if (debug)
-			print_err(1, "handle_retval:donotify = %d, handle_this->checkent->contact_when = %d", donotify, handle_this->checkent->contact_when);
-		/* determine if we need to page */
-		if (donotify && (handle_this->checkent->contact_when & SYSM_CONTACT_UP))
-		{
-			/* page */
-			if (debug) print_err(1, "handle_retval:calling page_someone");
-			page_someone(handle_this->checkent, SYSM_CONTACT_UP, now);
-		}
-
-		handle_this->checkent->last_up = now;
-		handle_this->checkent->last_recovery = now; /* for flaptime feature */
-
-		/* reset contacted */
-		handle_this->checkent->contacted = FALSE; /* init it */
-
-	} /* endif some long if statement */
-
-	/* if service is down, and state is
-	   same as last time */
-	if ((handle_this->retval != SYSM_OK) &&
-		(handle_this->checkent->lastcheck == handle_this->retval))
+		host->upct = 0;
+		if (previous == SYSM_OK || host->deathtime == 0)
+			host->deathtime = now;
+		host->downct++;
+		host->totaldown++;
+		if (host->downct >= host->max_down && !host->contacted &&
+		    (host->contact_when & SYSM_CONTACT_DOWN))
+			page_someone(host, SYSM_CONTACT_DOWN, now);
+	}
+	else if (previous != SYSM_OK)
 	{
-		/* increment times service has failed */
-		handle_this->checkent->downct++;
-		handle_this->checkent->totaldown++;
-
-		if (debug) print_err(1, "handle_retval downct = %d, max = %d", handle_this->checkent->downct, handle_this->checkent->max_down);
-
-		/* if it's failed too many times and we
-			haven't paged */
-
-		if ((handle_this->checkent->downct >=
-			handle_this->checkent->max_down) &&
-			(handle_this->checkent->contacted == FALSE) &&
-			(handle_this->checkent->contact_when & SYSM_CONTACT_DOWN))
-		{
-			/* page someone */
-			page_someone(handle_this->checkent, SYSM_CONTACT_DOWN, now);
-		}
-
-	} /* endif some other retval check thing */
-
-	/* state changed */
-	if (handle_this->retval != handle_this->checkent->lastcheck)
-	{
-		int was_ok = (handle_this->checkent->lastcheck == SYSM_OK);
-
-		handle_this->checkent->upct = 0;
-		handle_this->checkent->lastcheck = handle_this->retval;
-
-		if (handle_this->retval != SYSM_OK)
-		{
-			handle_this->checkent->downct = 1;
-			handle_this->checkent->totaldown++;
-			/* A new outage starts when we FALL from OK. Changing
-			 * from one failure kind to another is the SAME outage:
-			 * keep the original deathtime so "down for X" and the
-			 * outage clock don't reset midway through. (This block
-			 * also used to stamp deathtime and bump totaldown on
-			 * transitions back to OK - pure bookkeeping damage.) */
-			if (was_ok || handle_this->checkent->deathtime == 0)
-				handle_this->checkent->deathtime = now;
-
-			if (debug) print_err(1, "handle_retval downct = %d, max %d", handle_this->checkent->downct, handle_this->checkent->max_down);
-			/* if it's failed too many times and we
-				haven't paged */
-
-			if ((handle_this->checkent->downct >=
-				handle_this->checkent->max_down) &&
-				(handle_this->checkent->contacted == FALSE) &&
-				(handle_this->checkent->contact_when & SYSM_CONTACT_DOWN))
-			{
-				/* page someone */
-				page_someone(handle_this->checkent, SYSM_CONTACT_DOWN, now);
-			}
-		}
-		else
-		{
-			handle_this->checkent->downct = 0;
-		}
-
-	} /*endif handle_this->retval!=handle_this->checkent->lastcheck*/
+		if (host->contacted && donotify && (host->contact_when & SYSM_CONTACT_UP))
+			page_someone(host, SYSM_CONTACT_UP, now);
+		host->last_up = now;
+		host->last_recovery = now;
+		host->contacted = FALSE;
+	}
 
 	/* If we came up, clear this counter */
 	if (handle_this->retval == SYSM_OK)

@@ -16,3 +16,4 @@ autom4te.cache/
 ios/Sysmon/GoogleService-Info.plist
 src/savestate-test
 src/showobj-test
+src/alerts-test

@@ -40,7 +40,8 @@ infodir = @infodir@
 
 all:	@PROGS@
 
-DAEMON_OBJECTS = heartbeat.o syswatch.o page.o tcp.o udp.o icmp.o pop3.o \
+DAEMON_OBJECTS = syswatch.o $(DAEMON_COMMON)
+DAEMON_COMMON = heartbeat.o page.o tcp.o udp.o icmp.o pop3.o \
 		umichX500.o loadconfig.o smtp.o nntp.o talktcp.o imap.o lib.o \
 		textfile.o http.o srvclient.o dnscache.o ircd.o sysmon.o \
 		radius.o md5.o parser.o snpp.o snmp.o trapdecode.o tlsio.o aggregator.o confgen.o savestate.o pingv6.o logging.o dns.o ssh.o
@@ -124,16 +125,20 @@ savestate-test: savestate_test.c savestate.c config.h
 showobj-test: showobj_test.c srvclient.c config.h
 	$(CC) $(CFLAGS) -o showobj-test showobj_test.c srvclient.c $(LIBS)
 
-check: trapdecode-test snmpget-test confgen-test savestate-test showobj-test
+alerts-test: alerts_test.c syswatch.c config.h $(DAEMON_COMMON)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o alerts-test alerts_test.c $(DAEMON_COMMON) $(LIBS)
+
+check: alerts-test trapdecode-test snmpget-test confgen-test savestate-test showobj-test
 	./trapdecode-test
 	./snmpget-test
 	./confgen-test
 	./savestate-test
 	./showobj-test
+	./alerts-test
 
 clean:
 	-$(RM) *.o @PROGS@ sysmon-ping-helper trapdecode-test snmpget-test \
-		confgen-test savestate-test showobj-test core sysmond.core sysmon.core
+		confgen-test savestate-test showobj-test alerts-test core sysmond.core sysmon.core
 
 heartbeat.o: 	config.h Makefile heartbeat.c
 syswatch.o:	config.h Makefile syswatch.c
