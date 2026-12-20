@@ -117,7 +117,7 @@ void set_defaults()
 	globtimeoutlen = 35;
 	pageinterval = 0;
 	showupalso = FALSE;
-	queuetime = 60;
+	queuetime = DEFAULT_QUEUETIME;
 	facility = LOG_DAEMON;
 	maxqueued = 75;
 	dnslog = 900;

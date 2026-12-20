@@ -184,6 +184,12 @@ void free_struct_hostinfo(struct hostinfo *item_to_free)
 {	
 	if (item_to_free == NULL)
 		return;
+	if (item_to_free->group != NULL)
+		FREE(item_to_free->group);
+	if (item_to_free->pmesg != NULL)
+		FREE(item_to_free->pmesg);
+	if (item_to_free->snmp_oid_sec != NULL)
+		FREE(item_to_free->snmp_oid_sec);
 	if (item_to_free->hostname != NULL)
 		FREE(item_to_free->hostname);
 	if (item_to_free->message != NULL)
@@ -236,6 +242,8 @@ void free_struct_graph_elements(struct graph_elements *struct_to_free)
 	{
 		FREE(struct_to_free->dep_txt_name[x]);
 	}
+	if (struct_to_free->dep_txt_name != NULL)
+		FREE(struct_to_free->dep_txt_name);
 	/* This is just an ARRAY, so just free it, not the values
 		inside it */
 	if (struct_to_free->neighbors != NULL)
@@ -568,7 +576,7 @@ void update_globs_from_parser()
 			log_file = STRDUP((unsigned char *)sysmon_logfile(), "log file name");
 		}
 	}
-	if (parser_queuetime != NULL)
+	if (parser_i_queuetime >= 0)
 	{
 		queuetime = parser_i_queuetime;
 	}

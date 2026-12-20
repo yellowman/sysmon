@@ -828,6 +828,7 @@ extern int numfailures;
 extern int minnumfailures; /* minimum failures before yellow status */
 extern int flaptime; /* minutes to show green after recovery */
 extern int numqueued; /* num of elements in the queue */
+#define DEFAULT_QUEUETIME 60
 extern unsigned long queuetime;
 extern int pageinterval;
 extern bool showupalso;
@@ -858,26 +859,14 @@ extern pthread_mutex_t Sysmon_Giant;
 #endif /* HAVE_LIBPTHREAD */
 
 /* parser.l externs */
-extern char *parser_name;
 extern char *parser_pmesg;
-extern char *parser_ip;
 extern char *parser_root;
 extern int line_no;
-extern char *parser_type;
-extern int  parser_i_type;
-extern char *parser_port;
-extern int  parser_i_port;
 extern int parser_i_numfailures;
 extern char *parser_minnumfailures;
 extern int parser_i_minnumfailures;
 extern char *parser_flaptime;
 extern int parser_i_flaptime;
-extern char *parser_desc;
-extern char *parser_group;
-extern char *parser_spawn;
-extern char *parser_contact;
-extern char *parser_child;
-extern bool parser_reverse;
 extern char *parser_sender;
 extern char *parser_subject;
 extern char *parser_upcolor;
@@ -896,11 +885,6 @@ extern char *parser_logging;
 extern int parser_logging_fac;
 extern int parser_statusfile_type;
 extern char *parser_dateformat;
-extern struct nei_list *parser_dep;
-extern struct nei_list *parser_dep_tmp;
-extern char *parser_page;
-extern char *parser_also;
-extern char *parser_secret;
 extern char *parser_sitename;
 extern char *parser_aggregator;
 extern char *parser_agg_token;
@@ -909,19 +893,14 @@ extern char *parser_statedir;
 extern int parser_listenport;
 extern char *parser_sitedesc;
 extern bool parser_catch_snmptrap;
-extern char *parser_username;
-extern char *parser_password;
-extern char *parser_url;
-extern char *parser_urltext;
 extern char *parser_include;
 extern int parser_i_queuetime;
-extern char *parser_queuetime;
+int parser_block_open(void);
 extern int parser_i_dnsexpire;
 extern char *parser_dnsexpire;
 extern int parser_i_dnslog;
 extern char *parser_dnslog;
 extern int parser_i_pageinterval;
-extern int parser_obj_i_pageinterval;
 extern int parser_i_maxqueued;
 extern char *parser_maxqueued;
 extern int parser_showupalso; /*  */

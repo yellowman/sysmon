@@ -56,11 +56,11 @@ static void test_options(void)
 	assert(fd >= 0);
 	file = fdopen(fd, "w");
 	assert(file != NULL);
-	fputs("root = \"a\";\nconfig numfailures 5;\nconfig pageinterval 60;\n"
+	fputs("root = \"a\";\nconfig queuetime 60;\nconfig numfailures 5;\nconfig pageinterval 60;\n"
 	    "object a {\n ip \"127.0.0.1\";\n type tcp;\n port 1;\n desc \"a\";\n"
-	    " numfailures 2;\n pageinterval 15;\n};\n"
+	    " contact_on up;\n queuetime 20;\n group \"first\";\n numfailures 2;\n pageinterval 15;\n};\n"
 	    "object b {\n ip \"127.0.0.1\";\n type tcp;\n port 2;\n desc \"b\";\n"
-	    " dep \"a\";\n config numfailures 3;\n config pageinterval 0;\n};\n"
+	    " dep \"a\";\n contact_on \"down\";\n config queuetime 30;\n config numfailures 3;\n config pageinterval 0;\n};\n"
 	    "object c {\n ip \"127.0.0.1\";\n type tcp;\n port 3;\n desc \"c\";\n"
 	    " dep \"a\";\n};\n", file);
 	assert(fclose(file) == 0);
@@ -71,6 +71,11 @@ static void test_options(void)
 	a = find_object_by_name("a")->data;
 	b = find_object_by_name("b")->data;
 	c = find_object_by_name("c")->data;
+	assert(a->contact_when == SYSM_CONTACT_UP && a->queuetime == 20);
+	assert(b->contact_when == SYSM_CONTACT_DOWN && b->queuetime == 30);
+	assert(c->contact_when == (SYSM_CONTACT_UP | SYSM_CONTACT_DOWN));
+	assert(c->queuetime == 60 && queuetime == 60);
+	assert(a->group && !b->group && !c->group);
 	assert(a->max_down == 2 && a->pageinterval == 15);
 	assert(b->max_down == 3 && b->pageinterval == 0);
 	assert(c->max_down == 5 && c->pageinterval == -1 && pageinterval == 60);

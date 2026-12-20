@@ -11,51 +11,91 @@
 /* include our config header.  nothing else should be #included here */
 #include "config.h"
 
+/* All options for the object currently being read. A new object starts
+ * from these defaults even after a rejected object or a config reload. */
+static struct object_options {
+	char *name;
+	char *pmesg;
+	char *ip;
+	char *type;
+	int i_type;
+	char *port;
+	int i_port;
+	int i_numfailures;
+	char *desc;
+	char *group;
+	char *dns_query;
+	bool dns_aa;
+	bool dns_recursion;
+	char *spawn;
+	char *contact;
+	int when;
+	char *child;
+	bool reverse;
+	bool snmp_octets;
+	bool trap_alert;
+	char *rtt_threshold;
+	int i_rtt_threshold;
+	char *pktloss_tolerance;
+	int i_pktloss_tolerance;
+	char *jitter_threshold;
+	int i_jitter_threshold;
+	char *rtt_samples;
+	int i_rtt_samples;
+	char *rtt_interval;
+	int i_rtt_interval;
+	struct nei_list *dep;
+	struct nei_list *dep_tmp;
+	char *page;
+	char *also;
+	char *secret;
+	char *username;
+	char *community;
+	char *oid;
+	char *snmp_oid_sec;
+	char *snmp_type;
+	int snmp_version;
+	int i_snmp_type;
+	char *snmp_low;
+	char *snmp_high;
+	char *snmp_exact;
+	char *snmp_rate;
+	unsigned long i_snmp_low;
+	unsigned long i_snmp_high;
+	unsigned long i_snmp_exact;
+	unsigned long i_snmp_rate;
+	char *password;
+	char *url;
+	char *urltext;
+	int i_queuetime;
+	int i_pageinterval;
+} obj;
+
+static const struct object_options object_defaults = {
+	.i_type = -1,
+	.i_numfailures = -1,
+	.when = SYSM_CONTACT_DOWN | SYSM_CONTACT_UP,
+	.i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS,
+	.i_pktloss_tolerance = -1,
+	.i_rtt_samples = 5,
+	.i_rtt_interval = RTT_DEFAULT_INTERVAL_MS,
+	.snmp_version = SNMP_VERSION_2C,
+	.i_snmp_type = -1,
+	.i_queuetime = -1,
+	.i_pageinterval = -1,
+};
+
 /* parser global variables required */
 char *parser_pos1, *parser_pos2;
-char *parser_name = NULL;
 char *parser_pmesg = NULL;
-char *parser_obj_pmesg = NULL;
-char *parser_ip = NULL;
 char *parser_root = NULL;
-char *parser_type = NULL;
-int  parser_i_type = 0;
-char *parser_port;
-int  parser_i_port = 0;
 int parser_i_numfailures = -1;
-int parser_obj_i_numfailures = -1;
 char *parser_minnumfailures = NULL;
 int parser_i_minnumfailures = -1;
 char *parser_flaptime = NULL;
 int parser_i_flaptime = -1;
-char *parser_desc = NULL;
-char *parser_group = NULL;
-char *parser_dns_query = NULL;
-bool parser_dns_aa = FALSE;
-bool parser_dns_recursion = FALSE;
-char *parser_spawn = NULL;
-char *parser_contact = NULL;
-int parser_when = SYSM_CONTACT_DOWN | SYSM_CONTACT_UP;
-char *parser_child = NULL;
 int parser_html_refresh = 60;
-bool parser_reverse = FALSE;
-bool parser_snmp_octets = FALSE;
 bool parser_catch_snmptrap = FALSE;
-bool parser_trap_alert = FALSE;
-char *parser_rtt_threshold = NULL;
-int parser_i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS;
-/* pktloss_tolerance: how many lost packets a cycle may have before it
-   alerts. The daemon has always had the field and compared against it -
-   it simply had no directive, so it was stuck on its default of 0
-   (alert on any loss) and no config could say otherwise. */
-char *parser_pktloss_tolerance = NULL;
-int parser_i_pktloss_tolerance = -1;
-char *parser_jitter_threshold = NULL;
-int parser_i_jitter_threshold = 0;
-char *parser_rtt_samples = NULL;
-int parser_i_rtt_samples = 5;  /* Default: 5 samples */
-char *parser_rtt_interval = NULL;
-int parser_i_rtt_interval = RTT_DEFAULT_INTERVAL_MS;
 char *parser_sender = NULL;
 char *parser_subject = NULL;
 char *parser_upcolor = NULL;
@@ -81,43 +121,15 @@ char *parser_logging = NULL;
 int parser_logging_fac;
 int parser_statusfile_type;
 char *parser_dateformat = NULL;
-struct nei_list *parser_dep = NULL;
-struct nei_list *parser_dep_tmp = NULL;   /* Used when adding new elements */
-char *parser_page = NULL;
-char *parser_also = NULL;
-char *parser_secret = NULL;
-char *parser_username = NULL;
-char *parser_community = NULL;
-char *parser_oid = NULL;
-char *parser_snmp_oid_sec = NULL;
-char *parser_snmp_type = NULL;
-/* v2c unless an object says otherwise: it is what everything since the
-   late 90s speaks, and v1 cannot carry a 64-bit counter. */
-int parser_snmp_version = SNMP_VERSION_2C;
-int parser_i_snmp_type = -1;
-char *parser_snmp_low = NULL;
-char *parser_snmp_high = NULL;
-char *parser_snmp_exact = NULL;
-char *parser_snmp_rate = NULL;
-unsigned long parser_i_snmp_low;
-unsigned long parser_i_snmp_high;
-unsigned long parser_i_snmp_exact;
-unsigned long parser_i_snmp_rate;
-char *parser_password = NULL;
-char *parser_url = NULL;
-char *parser_urltext = NULL;
 char *parser_include = NULL;
 char *parser_value = NULL;
 char *parser_eq = NULL;
 int parser_i_queuetime = -1;
-int parser_obj_i_queuetime = -1;
-char *parser_queuetime = NULL;
 int parser_i_dnsexpire;
 char *parser_dnsexpire = NULL;
 int parser_i_dnslog;
 char *parser_dnslog = NULL;
 int parser_i_pageinterval = -1;
-int parser_obj_i_pageinterval = -1;
 int parser_i_maxqueued;
 char *parser_maxqueued = NULL;
 int parser_showupalso; /*  */
@@ -136,6 +148,7 @@ char *parser_spawn_command = NULL;
 /* end parser global variables */
 
 /* Function definitions that are found later in the program */
+static void reset_object(void);
 void add_object();
 void open_new_file(char *, FILE *);
 void free_struct_nei_list(struct nei_list *);
@@ -252,24 +265,24 @@ include\ [^;]+{WS}*;          {
 }
 
 reverse{WS}*;	{
-	if (parser_name == NULL)
+	if (obj.name == NULL)
 		print_err(1, "Warning, reverse specified when not inside an object %d", line_no);
-	parser_reverse = TRUE;
+	obj.reverse = TRUE;
 
 }
 
 trap_alert{WS}*;	{
-	if (parser_name == NULL)
+	if (obj.name == NULL)
 		print_err(1, "Warning, trap_alert specified when not inside an object at line %d", line_no);
-	parser_trap_alert = TRUE;
+	obj.trap_alert = TRUE;
 	if (debug)
 		print_err(0, "parser.l: enabling trap alerts for this object");
 }
 
 snmp-octets{WS}*;   {
-        if (parser_name == NULL)
+        if (obj.name == NULL)
                 print_err(1, "Warning, snmp-octets specified when not inside an object %d", line_no);
-        parser_snmp_octets = TRUE;
+        obj.snmp_octets = TRUE;
 
 }
 
@@ -317,7 +330,7 @@ config{WS}statusfile{WS}html{WS}[^;]+{WS}*;       {
   {
         FREE(parser_statusfile);
   }
-  parser_statusfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
+  parser_statusfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_statusfile");
   strncpy( parser_statusfile, parser_pos1, parser_pos2 - parser_pos1 );
 
   parser_statusfile[ parser_pos2 - parser_pos1 ] = '\0';
@@ -350,7 +363,7 @@ config\ statusfile\ text\ [^;]+{WS}*;       {
   {
         FREE(parser_statusfile);
   }
-  parser_statusfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
+  parser_statusfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_statusfile");
   strncpy( parser_statusfile, parser_pos1, parser_pos2 - parser_pos1 );
 
   parser_statusfile[ parser_pos2 - parser_pos1 ] = '\0';
@@ -403,7 +416,7 @@ config{WS}cssfile{WS}[^;]+{WS}*;       {
   {
         FREE(parser_cssfile);
   }
-  parser_cssfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
+  parser_cssfile = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_cssfile");
   strncpy( parser_cssfile, parser_pos1, parser_pos2 - parser_pos1 );
 
   parser_cssfile[ parser_pos2 - parser_pos1 ] = '\0';
@@ -598,7 +611,7 @@ root*[^;]+{WS}*;       {
 	print_err(1, "WARNING: More than one configured root, %s (was our old configured root)", parser_root);
         FREE(parser_root);
   }
-  parser_root = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
+  parser_root = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_root");
   strncpy( parser_root, parser_pos1, parser_pos2 - parser_pos1 );
 
   parser_root[ parser_pos2 - parser_pos1 ] = '\0';
@@ -684,30 +697,11 @@ object[^\{]+{WS}+\{	{
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
 
-  parser_reverse = FALSE;
-  parser_snmp_octets = FALSE;
-  parser_trap_alert = FALSE;
-  parser_snmp_version = SNMP_VERSION_2C;
-  /* -1 means "this object did not say", so the default stands. Reset
-     per object or one object's tolerance would silently apply to every
-     object after it. */
-  parser_i_pktloss_tolerance = -1;
-  /*
-   * And the same for every rtt knob, for exactly the same reason.
-   *
-   * These are file-scope and were reset only by initalize_parser(),
-   * which runs once per config load - so a value set on one object was
-   * still sitting there when the next object closed, and got written
-   * into it. Measured: two rtt objects, the first with
-   * "rtt_interval 900", the second with none. The second probed at
-   * 900ms too, and swapping their order in the file swapped which one
-   * got the default. A per-object directive that depends on file order
-   * is not a per-object directive.
-   */
-  parser_i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS;
-  parser_i_jitter_threshold = 0;
-  parser_i_rtt_samples = 5;
-  parser_i_rtt_interval = RTT_DEFAULT_INTERVAL_MS;
+  if (obj.name != NULL) {
+    print_err(1, "Unclosed object in %s line %d", current_parsing_filename, line_no);
+    badconfig = TRUE;
+  }
+  reset_object();
   for (temp_int=6;strlen(yytext)> temp_int;temp_int++)
   {
 	if (!isspace(yytext[temp_int]))
@@ -727,21 +721,11 @@ object[^\{]+{WS}+\{	{
 	break;
   }
 
-  if (parser_name != NULL)
-  {
-	FREE(parser_name);
-  }
-  parser_name = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
-  strncpy( parser_name, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_name[parser_pos2 - parser_pos1] = '\0';
-  if (parser_port != NULL)
-  {
-	FREE(parser_port);
-	parser_port = NULL;
-  }
-
+  obj.name = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.name");
+  strncpy( obj.name, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.name[parser_pos2 - parser_pos1] = '\0';
   if (debug)
-    print_err(0, "object : %s {", parser_name); 
+    print_err(0, "object : %s {", obj.name);
 
 }
 
@@ -749,7 +733,7 @@ ip\ [^;]+{WS}*;	{
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
 
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: ip specified when not inside an object in line %d", line_no);
 
 
@@ -766,29 +750,29 @@ ip\ [^;]+{WS}*;	{
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
- if (parser_ip != NULL)
+ if (obj.ip != NULL)
   {
-        FREE(parser_ip);
+        FREE(obj.ip);
   }
-  parser_ip = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_ip");
+  obj.ip = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.ip");
 
-  strncpy( parser_ip, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_ip[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.ip, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.ip[ parser_pos2 - parser_pos1 ] = '\0';
 
-  if (index(parser_ip, ' ') != NULL)
+  if (index(obj.ip, ' ') != NULL)
   {
 	print_err(1, "WARNING: hostname contains whitespace in %s:%d", current_parsing_filename, line_no);
   }
   /* FIXME: Check IP to verify it is valid */
 
   if (debug)  
-    print_err(0, "ip : %s", parser_ip); 
+    print_err(0, "ip : %s", obj.ip);
 };
 
 
 type\ [^;]+{WS}*;          {
 
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: type specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -808,24 +792,24 @@ type\ [^;]+{WS}*;          {
 	break;
   }
 
-  if (parser_type != NULL)
+  if (obj.type != NULL)
   {
-        FREE(parser_type);
-	parser_i_type = -1;
+        FREE(obj.type);
+	obj.i_type = -1;
   }
-  parser_type = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_type");
+  obj.type = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.type");
 
-  strncpy( parser_type, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_type[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.type, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.type[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_type = name_to_type(parser_type);
-  if (parser_i_type == -1)
+  obj.i_type = name_to_type(obj.type);
+  if (obj.i_type == -1)
   {
 	print_err(1, "Invalid type specified in %s line %d", 
 		current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "type : %s/%d ", parser_type, parser_i_type); 
+    print_err(0, "type : %s/%d ", obj.type, obj.i_type);
 
 };
 
@@ -857,55 +841,6 @@ config\ html\ refresh\ [^;]+{WS}*;          {
   if (debug)
     print_err(0, "HTML refresh : %d ", parser_html_refresh);
 };
-
-config\ queuetime\ [^;]+{WS}*;          {
-  /* Search for extra newlines that are not being counted */
-  fixup_lineno();
-
-  parser_pos1 = strrchr( yytext, ' ' );
-  if (parser_pos1 == NULL)
-  {
-	print_err(1, "missing space/value on line %d in %s", line_no, current_parsing_filename);
-	break;
-  }
-  parser_pos1=parser_pos1+1;
-  parser_pos2 = strchr( parser_pos1, ';' );
-  if (parser_pos2 == NULL)
-  {
-	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
-	break;
-  }
-
-  if (parser_queuetime != NULL)
-  {
-        FREE(parser_queuetime);
-	parser_queuetime = NULL;
-	parser_i_queuetime = -1;
-  }
-  parser_queuetime = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_queuetime");
-
-  strncpy( parser_queuetime, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_queuetime[ parser_pos2 - parser_pos1 ] = '\0';
-
-  /* If we are inside an object, apply this information
-   * only to this object
-   */
-  if (parser_name != NULL)
-  {
-        parser_obj_i_queuetime = atol(parser_queuetime);
-  } else {
-    parser_i_queuetime = atol(parser_queuetime);
-    if (parser_i_queuetime == -1)
-    {
-          print_err(1, "Invalid queuetime specified in %s line %d",
-                  current_parsing_filename, line_no);
-    }
-    parser_obj_i_queuetime = -1;
-    if (debug)
-      print_err(0, "queuetime : %s/%d ", parser_queuetime, parser_i_queuetime); 
-  }
-};
-
 
 config\ dnsexpire\ [^;]+{WS}*;          {
   /* Search for extra newlines that are not being counted */
@@ -984,42 +919,41 @@ config\ dnslog\ [^;]+{WS}*;          {
     print_err(0, "dnslog : %s/%d ", parser_dnslog, parser_i_dnslog); 
 };
 
-(config[ \t]+)?(pageinterval|numfailures)[ \t]+[^;]*; {
+(config[ \t]+)?(pageinterval|numfailures|queuetime)[ \t]+[^;]*; {
   /* The web UI writes bare object options. Older files also put
      "config" inside objects. Neither form changes the global defaults. */
   char *key = yytext;
   int prefixed = strncmp(key, "config", 6) == 0;
   char *start, *end;
   long value;
-  int interval;
+  const char *option;
+  int *destination;
 
   fixup_lineno();
   if (prefixed)
     key += 6 + strspn(key + 6, " \t");
-  interval = strncmp(key, "pageinterval", 12) == 0;
+  if (strncmp(key, "pageinterval", 12) == 0) {
+    option = "pageinterval";
+    destination = obj.name ? &obj.i_pageinterval : &parser_i_pageinterval;
+  } else if (strncmp(key, "queuetime", 9) == 0) {
+    option = "queuetime";
+    destination = obj.name ? &obj.i_queuetime : &parser_i_queuetime;
+  } else {
+    option = "numfailures";
+    destination = obj.name ? &obj.i_numfailures : &parser_i_numfailures;
+  }
   start = key + strcspn(key, " \t");
   errno = 0;
   value = strtol(start, &end, 10);
   if (end == start || errno == ERANGE || value > INT_MAX ||
-      value < (interval ? 0 : 1) || end[strspn(end, " \t")] != ';' ||
-      (!prefixed && parser_name == NULL))
+      value < (strcmp(option, "pageinterval") == 0 ? 0 : 1) || end[strspn(end, " \t")] != ';' ||
+      (!prefixed && obj.name == NULL))
   {
-    print_err(1, "Invalid %s in %s line %d",
-        interval ? "pageinterval" : "numfailures",
-        current_parsing_filename, line_no);
+    print_err(1, "Invalid %s in %s line %d", option, current_parsing_filename, line_no);
     badconfig = TRUE;
   }
-  else if (parser_name != NULL)
-  {
-    if (interval)
-      parser_obj_i_pageinterval = (int)value;
-    else
-      parser_obj_i_numfailures = (int)value;
-  }
-  else if (interval)
-    parser_i_pageinterval = (int)value;
   else
-    parser_i_numfailures = (int)value;
+    *destination = (int)value;
 };
 
 config\ maxqueued\ [^;]+;          {
@@ -1200,17 +1134,17 @@ pmesg\ [^;]+;          {
         print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
         break;
   }
- if (parser_obj_pmesg != NULL)  
+ if (obj.pmesg != NULL)
   {
-        FREE(parser_obj_pmesg);
+        FREE(obj.pmesg);
   }
-  parser_obj_pmesg = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_obj_pmesg");
+  obj.pmesg = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.pmesg");
 
-  strncpy( parser_obj_pmesg, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_obj_pmesg[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.pmesg, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.pmesg[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "obj_pmesg : %s", parser_obj_pmesg);
+    print_err(0, "obj_pmesg : %s", obj.pmesg);
 
 };
 
@@ -1785,7 +1719,7 @@ config\ savestate\ [^;]+;          {
 
 
 port\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: port specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -1804,29 +1738,29 @@ port\ [^;]+;          {
 	break;
   }
 
-  if (parser_port != NULL)
+  if (obj.port != NULL)
   {
-        FREE(parser_port);
-	parser_i_port = -1;
+        FREE(obj.port);
+	obj.i_port = -1;
   }
-  parser_port = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_port");
+  obj.port = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.port");
 
-  strncpy( parser_port, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_port[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.port, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.port[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_port = atol(parser_port);
-  if (parser_i_port == -1)
+  obj.i_port = atol(obj.port);
+  if (obj.i_port == -1)
   {
 	print_err(1, "Invalid port specified in %s line %d",
 		current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "port : %s/%d ", parser_port, parser_i_port);
+    print_err(0, "port : %s/%d ", obj.port, obj.i_port);
 
 }
 
 pktloss_tolerance\ [^;]+;      {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: pktloss_tolerance specified when not inside an object at line %d", line_no);
   fixup_lineno();
 
@@ -1844,29 +1778,29 @@ pktloss_tolerance\ [^;]+;      {
 	break;
   }
 
-  if (parser_pktloss_tolerance != NULL)
+  if (obj.pktloss_tolerance != NULL)
   {
-        FREE(parser_pktloss_tolerance);
+        FREE(obj.pktloss_tolerance);
   }
-  parser_pktloss_tolerance = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_pktloss_tolerance");
+  obj.pktloss_tolerance = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.pktloss_tolerance");
 
-  strncpy( parser_pktloss_tolerance, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_pktloss_tolerance[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.pktloss_tolerance, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.pktloss_tolerance[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_pktloss_tolerance = atol(parser_pktloss_tolerance);
-  if (parser_i_pktloss_tolerance < 0)
+  obj.i_pktloss_tolerance = atol(obj.pktloss_tolerance);
+  if (obj.i_pktloss_tolerance < 0)
   {
 	print_err(1, "Invalid pktloss_tolerance (must be >= 0) in %s line %d",
 		current_parsing_filename, line_no);
-	parser_i_pktloss_tolerance = 0;
+	obj.i_pktloss_tolerance = 0;
   }
   if (debug)
-    print_err(0, "pktloss_tolerance : %s/%d ", parser_pktloss_tolerance, parser_i_pktloss_tolerance);
+    print_err(0, "pktloss_tolerance : %s/%d ", obj.pktloss_tolerance, obj.i_pktloss_tolerance);
 
 }
 
 rtt_threshold\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: rtt_threshold specified when not inside an object at line %d", line_no);
   fixup_lineno();
 
@@ -1884,29 +1818,29 @@ rtt_threshold\ [^;]+;          {
 	break;
   }
 
-  if (parser_rtt_threshold != NULL)
+  if (obj.rtt_threshold != NULL)
   {
-        FREE(parser_rtt_threshold);
+        FREE(obj.rtt_threshold);
   }
-  parser_rtt_threshold = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_rtt_threshold");
+  obj.rtt_threshold = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.rtt_threshold");
 
-  strncpy( parser_rtt_threshold, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_rtt_threshold[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.rtt_threshold, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.rtt_threshold[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_rtt_threshold = atol(parser_rtt_threshold);
-  if (parser_i_rtt_threshold < 0)
+  obj.i_rtt_threshold = atol(obj.rtt_threshold);
+  if (obj.i_rtt_threshold < 0)
   {
 	print_err(1, "Invalid rtt_threshold (must be >= 0) in %s line %d",
 		current_parsing_filename, line_no);
-	parser_i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS;
+	obj.i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS;
   }
   if (debug)
-    print_err(0, "rtt_threshold : %s/%d ", parser_rtt_threshold, parser_i_rtt_threshold);
+    print_err(0, "rtt_threshold : %s/%d ", obj.rtt_threshold, obj.i_rtt_threshold);
 
 }
 
 jitter_threshold\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: jitter_threshold specified when not inside an object at line %d", line_no);
   fixup_lineno();
 
@@ -1924,23 +1858,23 @@ jitter_threshold\ [^;]+;          {
 	break;
   }
 
-  if (parser_jitter_threshold != NULL)
+  if (obj.jitter_threshold != NULL)
   {
-        FREE(parser_jitter_threshold);
+        FREE(obj.jitter_threshold);
   }
-  parser_jitter_threshold = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_jitter_threshold");
+  obj.jitter_threshold = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.jitter_threshold");
 
-  strncpy( parser_jitter_threshold, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_jitter_threshold[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.jitter_threshold, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.jitter_threshold[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_jitter_threshold = atol(parser_jitter_threshold);
+  obj.i_jitter_threshold = atol(obj.jitter_threshold);
   if (debug)
-    print_err(0, "jitter_threshold : %s/%d ", parser_jitter_threshold, parser_i_jitter_threshold);
+    print_err(0, "jitter_threshold : %s/%d ", obj.jitter_threshold, obj.i_jitter_threshold);
 
 }
 
 rtt_samples\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: rtt_samples specified when not inside an object at line %d", line_no);
   fixup_lineno();
 
@@ -1958,29 +1892,29 @@ rtt_samples\ [^;]+;          {
 	break;
   }
 
-  if (parser_rtt_samples != NULL)
+  if (obj.rtt_samples != NULL)
   {
-        FREE(parser_rtt_samples);
+        FREE(obj.rtt_samples);
   }
-  parser_rtt_samples = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_rtt_samples");
+  obj.rtt_samples = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.rtt_samples");
 
-  strncpy( parser_rtt_samples, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_rtt_samples[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.rtt_samples, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.rtt_samples[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_rtt_samples = atol(parser_rtt_samples);
-  if (parser_i_rtt_samples < 1)
+  obj.i_rtt_samples = atol(obj.rtt_samples);
+  if (obj.i_rtt_samples < 1)
   {
 	print_err(1, "Invalid rtt_samples (must be >= 1) in %s line %d",
 		current_parsing_filename, line_no);
-	parser_i_rtt_samples = 5;  /* Default to 5 */
+	obj.i_rtt_samples = 5;  /* Default to 5 */
   }
   if (debug)
-    print_err(0, "rtt_samples : %s/%d ", parser_rtt_samples, parser_i_rtt_samples);
+    print_err(0, "rtt_samples : %s/%d ", obj.rtt_samples, obj.i_rtt_samples);
 
 }
 
 rtt_interval\ [^;]+;         {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: rtt_interval specified when not inside an object at line %d", line_no);
   fixup_lineno();
 
@@ -1998,35 +1932,35 @@ rtt_interval\ [^;]+;         {
 	break;
   }
 
-  if (parser_rtt_interval != NULL)
+  if (obj.rtt_interval != NULL)
   {
-        FREE(parser_rtt_interval);
+        FREE(obj.rtt_interval);
   }
-  parser_rtt_interval = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_rtt_interval");
+  obj.rtt_interval = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.rtt_interval");
 
-  strncpy( parser_rtt_interval, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_rtt_interval[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.rtt_interval, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.rtt_interval[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_rtt_interval = atol(parser_rtt_interval);
+  obj.i_rtt_interval = atol(obj.rtt_interval);
   /* Spacing the probes is the point of the knob, so refuse a value that
      removes the spacing. The ceiling keeps one check from occupying a
      queue slot for minutes: rtt_samples * rtt_interval is how long the
      check takes, and the queue is finite. */
-  if (parser_i_rtt_interval < RTT_MIN_INTERVAL_MS ||
-      parser_i_rtt_interval > RTT_MAX_INTERVAL_MS)
+  if (obj.i_rtt_interval < RTT_MIN_INTERVAL_MS ||
+      obj.i_rtt_interval > RTT_MAX_INTERVAL_MS)
   {
 	print_err(1, "Invalid rtt_interval (must be %d-%d ms) in %s line %d",
 		RTT_MIN_INTERVAL_MS, RTT_MAX_INTERVAL_MS,
 		current_parsing_filename, line_no);
-	parser_i_rtt_interval = RTT_DEFAULT_INTERVAL_MS;
+	obj.i_rtt_interval = RTT_DEFAULT_INTERVAL_MS;
   }
   if (debug)
-    print_err(0, "rtt_interval : %s/%d ", parser_rtt_interval, parser_i_rtt_interval);
+    print_err(0, "rtt_interval : %s/%d ", obj.rtt_interval, obj.i_rtt_interval);
 
 }
 
 desc\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: description specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2044,22 +1978,22 @@ desc\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_desc != NULL)
+  if (obj.desc != NULL)
   {
-        FREE(parser_desc);
+        FREE(obj.desc);
   }
-  parser_desc = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_desc");
+  obj.desc = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.desc");
 
-  strncpy( parser_desc, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_desc[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.desc, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.desc[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "desc : %s", parser_desc); 
+    print_err(0, "desc : %s", obj.desc);
 
 }
 
 group\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: group specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2078,28 +2012,28 @@ group\ [^;]+;          {
         break;
   }
 
-  if (parser_group != NULL)
+  if (obj.group != NULL)
   {
-        FREE(parser_group);
+        FREE(obj.group);
   }
-  parser_group = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_group");
+  obj.group = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.group");
 
-  strncpy( parser_group, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_group[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.group, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.group[ parser_pos2 - parser_pos1 ] = '\0';
 
 
 #warning Need to add and store group
 	
 #ifdef DEBUG
   if (debug)
-    print_err(0, "group : %s", parser_group);
+    print_err(0, "group : %s", obj.group);
 #endif /*DEBUG */
 
 }
 
 
 dns-query\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: dns-query specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2117,39 +2051,39 @@ dns-query\ [^;]+;          {
         print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
         break;
   }
-  if (parser_dns_query != NULL)
+  if (obj.dns_query != NULL)
   {
-        FREE(parser_dns_query);
+        FREE(obj.dns_query);
   }
-  parser_dns_query = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_dns_query");
+  obj.dns_query = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.dns_query");
 
-  strncpy( parser_dns_query, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_dns_query[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.dns_query, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.dns_query[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "dns_query : %s", parser_dns_query);
+    print_err(0, "dns_query : %s", obj.dns_query);
 
 }
 
 dns-aa{WS}*;	{
-  if (parser_name == NULL)
+  if (obj.name == NULL)
     print_err(1, "WARNING: dns-aa specified when not inside an object at line %d", line_no);
-  parser_dns_aa = TRUE;
+  obj.dns_aa = TRUE;
   if (debug)
     print_err(0, "dns_aa : TRUE");
 }
 
 dns-recursion{WS}*;	{
-  if (parser_name == NULL)
+  if (obj.name == NULL)
     print_err(1, "WARNING: dns-recursion specified when not inside an object at line %d", line_no);
-  parser_dns_recursion = TRUE;
+  obj.dns_recursion = TRUE;
   if (debug)
     print_err(0, "dns_recursion : TRUE");
 }
 
 
 secret\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: radius secret specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2168,22 +2102,22 @@ secret\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_secret != NULL)
+  if (obj.secret != NULL)
   {
-        FREE(parser_secret);
+        FREE(obj.secret);
   }
-  parser_secret = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_secret");
+  obj.secret = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.secret");
 
-  strncpy( parser_secret, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_secret[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.secret, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.secret[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "radius-secret: %s", parser_secret); 
+    print_err(0, "radius-secret: %s", obj.secret);
 
 }
 
 url\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: url specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2202,22 +2136,22 @@ url\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_url != NULL)
+  if (obj.url != NULL)
   {
-        FREE(parser_url);
+        FREE(obj.url);
   }
-  parser_url = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_url");
+  obj.url = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.url");
 
-  strncpy( parser_url, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_url[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.url, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.url[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "url : %s", parser_url); 
+    print_err(0, "url : %s", obj.url);
 
 }
 
 urltext\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: urltext specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2236,22 +2170,22 @@ urltext\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_urltext != NULL)
+  if (obj.urltext != NULL)
   {
-        FREE(parser_urltext);
+        FREE(obj.urltext);
   }
-  parser_urltext = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_urltext");
+  obj.urltext = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.urltext");
 
-  strncpy( parser_urltext, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_urltext[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.urltext, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.urltext[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "urltext : %s", parser_urltext); 
+    print_err(0, "urltext : %s", obj.urltext);
 
 }
 
 password\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: password specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2270,22 +2204,22 @@ password\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_password != NULL)
+  if (obj.password != NULL)
   {
-        FREE(parser_password);
+        FREE(obj.password);
   }
-  parser_password = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_password");
+  obj.password = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.password");
 
-  strncpy( parser_password, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_password[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.password, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.password[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "password : %s", parser_password); 
+    print_err(0, "password : %s", obj.password);
 
 }
 
 username\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: username specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2304,22 +2238,22 @@ username\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_username != NULL)
+  if (obj.username != NULL)
   {
-        FREE(parser_username);
+        FREE(obj.username);
   }
-  parser_username = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_username");
+  obj.username = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.username");
 
-  strncpy( parser_username, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_username[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.username, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.username[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "username : %s", parser_username); 
+    print_err(0, "username : %s", obj.username);
 
 }
 
 community\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: community specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2338,22 +2272,22 @@ community\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_community != NULL)
+  if (obj.community != NULL)
   {
-        FREE(parser_community);
+        FREE(obj.community);
   }
-  parser_community = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_community");
+  obj.community = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.community");
 
-  strncpy( parser_community, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_community[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.community, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.community[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "community : %s", parser_community); 
+    print_err(0, "community : %s", obj.community);
 
 }
 
 oid\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: oid specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2372,22 +2306,22 @@ oid\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_oid != NULL)
+  if (obj.oid != NULL)
   {
-        FREE(parser_oid);
+        FREE(obj.oid);
   }
-  parser_oid = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_oid");
+  obj.oid = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.oid");
 
-  strncpy( parser_oid, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_oid[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.oid, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.oid[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "oid : %s", parser_oid);
+    print_err(0, "oid : %s", obj.oid);
 
 }
 
 snmp-oid-sec\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: snmp-oid-sec specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2406,22 +2340,22 @@ snmp-oid-sec\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_snmp_oid_sec != NULL)
+  if (obj.snmp_oid_sec != NULL)
   {
-        FREE(parser_snmp_oid_sec);
+        FREE(obj.snmp_oid_sec);
   }
-  parser_snmp_oid_sec = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_oid_sec");
+  obj.snmp_oid_sec = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_oid_sec");
 
-  strncpy( parser_snmp_oid_sec, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_oid_sec[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_oid_sec, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_oid_sec[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "snmp_oid_sec : %s", parser_snmp_oid_sec);
+    print_err(0, "snmp_oid_sec : %s", obj.snmp_oid_sec);
 
 }
 
 snmp-version\ [^;]+;       {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: snmp-version specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2445,14 +2379,14 @@ snmp-version\ [^;]+;       {
   /* "1"/"v1" and "2c"/"v2c"/"2" are all things people write */
   if (strcasecmp(parser_pos1, "1") == 0 || strcasecmp(parser_pos1, "v1") == 0)
   {
-	parser_snmp_version = SNMP_VERSION_1;
+	obj.snmp_version = SNMP_VERSION_1;
   } else if (strcasecmp(parser_pos1, "2c") == 0 ||
 	strcasecmp(parser_pos1, "v2c") == 0 || strcasecmp(parser_pos1, "2") == 0) {
-	parser_snmp_version = SNMP_VERSION_2C;
+	obj.snmp_version = SNMP_VERSION_2C;
   } else {
 	print_err(1, "snmp-version \"%s\" in %s line %d is not 1 or 2c - using 2c",
 		parser_pos1, current_parsing_filename, line_no);
-	parser_snmp_version = SNMP_VERSION_2C;
+	obj.snmp_version = SNMP_VERSION_2C;
   }
 
   if (debug)
@@ -2460,7 +2394,7 @@ snmp-version\ [^;]+;       {
 }
 
 snmp-type\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: snmp-type specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2479,28 +2413,28 @@ snmp-type\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_snmp_type != NULL)
+  if (obj.snmp_type != NULL)
   {
-        FREE(parser_snmp_type);
+        FREE(obj.snmp_type);
   }
-  parser_snmp_type = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_type");
+  obj.snmp_type = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_type");
 
-  strncpy( parser_snmp_type, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_type[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_type, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_type[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_snmp_type = name_to_snmp_type(parser_snmp_type);
-  if (parser_i_snmp_type == -1)
+  obj.i_snmp_type = name_to_snmp_type(obj.snmp_type);
+  if (obj.i_snmp_type == -1)
   {
         print_err(1, "Invalid type specified in %s line %d",
                 current_parsing_filename, line_no);
   }
 
   if (debug)
-    print_err(0, "snmp-type : %s/%d", parser_snmp_type, parser_i_snmp_type); 
+    print_err(0, "snmp-type : %s/%d", obj.snmp_type, obj.i_snmp_type);
 }
 
 snmp-high\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: snmp_high specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2519,29 +2453,29 @@ snmp-high\ [^;]+;          {
 	break;
   }
 
-  if (parser_snmp_high != NULL)
+  if (obj.snmp_high != NULL)
   {
-        FREE(parser_snmp_high);
-	parser_i_snmp_high = -1;
+        FREE(obj.snmp_high);
+	obj.i_snmp_high = -1;
   }
-  parser_snmp_high = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_high");
+  obj.snmp_high = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_high");
 
-  strncpy( parser_snmp_high, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_high[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_high, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_high[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_snmp_high = atol(parser_snmp_high);
-  if (parser_i_snmp_high == -1)
+  obj.i_snmp_high = atol(obj.snmp_high);
+  if (obj.i_snmp_high == -1)
   {
 	print_err(1, "Invalid snmp_high specified in %s line %d", 
 		current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "snmp_high : %s/%d ", parser_snmp_high, parser_i_snmp_high); 
+    print_err(0, "snmp_high : %s/%d ", obj.snmp_high, obj.i_snmp_high);
 
 }
 
 snmp-low\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: snmp_low specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2560,29 +2494,29 @@ snmp-low\ [^;]+;          {
         break;
   }
 
-  if (parser_snmp_low != NULL)
+  if (obj.snmp_low != NULL)
   {
-        FREE(parser_snmp_low);
-        parser_i_snmp_low = -1;
+        FREE(obj.snmp_low);
+        obj.i_snmp_low = -1;
   }
-  parser_snmp_low = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_low");
+  obj.snmp_low = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_low");
 
-  strncpy( parser_snmp_low, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_low[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_low, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_low[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_snmp_low = atol(parser_snmp_low);
-  if (parser_i_snmp_low == -1)
+  obj.i_snmp_low = atol(obj.snmp_low);
+  if (obj.i_snmp_low == -1)
   {
         print_err(1, "Invalid snmp-low specified in %s line %d",
                 current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "snmp-low : %s/%d ", parser_snmp_low, parser_i_snmp_low);
+    print_err(0, "snmp-low : %s/%d ", obj.snmp_low, obj.i_snmp_low);
 
 }
 
 snmp-rate\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: snmp_rate specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2601,29 +2535,29 @@ snmp-rate\ [^;]+;          {
 	break;
   }
 
-  if (parser_snmp_rate != NULL)
+  if (obj.snmp_rate != NULL)
   {
-        FREE(parser_snmp_rate);
-	parser_i_snmp_rate = -1;
+        FREE(obj.snmp_rate);
+	obj.i_snmp_rate = -1;
   }
-  parser_snmp_rate = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_rate");
+  obj.snmp_rate = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_rate");
 
-  strncpy( parser_snmp_rate, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_rate[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_rate, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_rate[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_snmp_rate = atol(parser_snmp_rate);
-  if (parser_i_snmp_rate == -1)
+  obj.i_snmp_rate = atol(obj.snmp_rate);
+  if (obj.i_snmp_rate == -1)
   {
 	print_err(1, "Invalid snmp-low specified in %s line %d", 
 		current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "snmp-rate : %s/%d ", parser_snmp_rate, parser_i_snmp_rate); 
+    print_err(0, "snmp-rate : %s/%d ", obj.snmp_rate, obj.i_snmp_rate);
 
 }
 
 snmp-exact\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
 	print_err(1, "WARNING: snmp_exact specified when not inside an object at line %d", line_no);
   /* Search for extra newlines that are not being counted */
   fixup_lineno();
@@ -2642,28 +2576,28 @@ snmp-exact\ [^;]+;          {
 	break;
   }
 
-  if (parser_snmp_exact != NULL)
+  if (obj.snmp_exact != NULL)
   {
-        FREE(parser_snmp_exact);
-	parser_i_snmp_exact = -1;
+        FREE(obj.snmp_exact);
+	obj.i_snmp_exact = -1;
   }
-  parser_snmp_exact = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_snmp_exact");
+  obj.snmp_exact = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.snmp_exact");
 
-  strncpy( parser_snmp_exact, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_snmp_exact[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.snmp_exact, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.snmp_exact[ parser_pos2 - parser_pos1 ] = '\0';
 
-  parser_i_snmp_exact = atol(parser_snmp_exact);
-  if (parser_i_snmp_exact == -1)
+  obj.i_snmp_exact = atol(obj.snmp_exact);
+  if (obj.i_snmp_exact == -1)
   {
 	print_err(1, "Invalid snmp_exact specified in %s line %d", 
 		current_parsing_filename, line_no);
   }
   if (debug)
-    print_err(0, "snmp_exact : %s/%d ", parser_snmp_exact, parser_i_snmp_exact);
+    print_err(0, "snmp_exact : %s/%d ", obj.snmp_exact, obj.i_snmp_exact);
 }
 
 spawn\ [^;]+;         {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: spawn specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2681,16 +2615,16 @@ spawn\ [^;]+;         {
 		print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 		break;
 	}
-	if (parser_spawn != NULL)
+	if (obj.spawn != NULL)
 	{
-		FREE(parser_spawn);
+		FREE(obj.spawn);
 	}
-	parser_spawn = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_spawn");
-	strncpy( parser_spawn, parser_pos1, parser_pos2 - parser_pos1 );
-	parser_spawn[ parser_pos2 - parser_pos1 ] = '\0';
+	obj.spawn = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.spawn");
+	strncpy( obj.spawn, parser_pos1, parser_pos2 - parser_pos1 );
+	obj.spawn[ parser_pos2 - parser_pos1 ] = '\0';
 
 	if (debug)
-		print_err(0, "spawn (direct): %s", parser_spawn);
+		print_err(0, "spawn (direct): %s", obj.spawn);
   }
   else
   {
@@ -2718,62 +2652,48 @@ spawn\ [^;]+;         {
 		break;
 	}
 
-	if (parser_spawn != NULL)
+	if (obj.spawn != NULL)
 	{
-		FREE(parser_spawn);
+		FREE(obj.spawn);
 	}
-	parser_spawn = STRDUP(spawn_cmd, "parse.l:parser_spawn");
+	obj.spawn = STRDUP(spawn_cmd, "parse.l:obj.spawn");
 
 	if (debug)
-		print_err(0, "spawn (from %s): %s", temp_char, parser_spawn);
+		print_err(0, "spawn (from %s): %s", temp_char, obj.spawn);
 
 	FREE(temp_char);
   }
 }
 
-contact_on\ [^;]+;       {
-  if (parser_name == NULL)
-        print_err(1, "WARNING: contact_on specified when not inside an object at line %d", line_no);
-
-  /* Search for extra newlines that are not being counted */
+contact_on{WS}+[^;]*; {
+  char *value = yytext + strlen("contact_on");
+  char *end = yytext + yyleng - 1;
   fixup_lineno();
-
-  parser_pos1 = strchr( yytext, ' ' );
-  if (parser_pos1 == NULL)
-  {
-	print_err(1, "missing space after keyword on line %d in %s", line_no, current_parsing_filename);
-	break;
+  value += strspn(value, " \t");
+  while (end > value && isspace((unsigned char)end[-1]))
+    end--;
+  if (end - value >= 2 && *value == '"' && end[-1] == '"') {
+    value++;
+    end--;
   }
-  while (* parser_pos1 && isspace (* parser_pos1))
-  	++ parser_pos1;
-  parser_pos2 = strchr( parser_pos1, ';' );
-  if (parser_pos2 == NULL)
-  {
-	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
-	break;
-  }
-  temp_char = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_when");
-  strncpy( temp_char, parser_pos1, parser_pos2 - parser_pos1 );
-  temp_char[ parser_pos2 - parser_pos1 ] = '\0';
-  if (! strcasecmp (temp_char, "up") ||
-    ! strcasecmp (temp_char, "recover"))
-	parser_when = SYSM_CONTACT_UP;
-  else if (! strcasecmp (temp_char, "down") ||
-    ! strcasecmp (temp_char, "fail"))
-	parser_when = SYSM_CONTACT_DOWN;
-  else if (! strcasecmp (temp_char, "both") ||
-    ! strcasecmp (temp_char, "all"))
-	parser_when = SYSM_CONTACT_DOWN | SYSM_CONTACT_UP;
+  *end = '\0';
+  if (obj.name == NULL) {
+    print_err(1, "contact_on outside an object in %s line %d", current_parsing_filename, line_no);
+    badconfig = TRUE;
+  } else if (!strcasecmp(value, "up") || !strcasecmp(value, "recover"))
+    obj.when = SYSM_CONTACT_UP;
+  else if (!strcasecmp(value, "down") || !strcasecmp(value, "fail"))
+    obj.when = SYSM_CONTACT_DOWN;
+  else if (!strcasecmp(value, "both") || !strcasecmp(value, "all"))
+    obj.when = SYSM_CONTACT_DOWN | SYSM_CONTACT_UP;
   else {
-	print_err(1, "incomprehensible service state boundary name on line %d in %s", line_no, current_parsing_filename);
-	break;
+    print_err(1, "Invalid contact_on in %s line %d", current_parsing_filename, line_no);
+    badconfig = TRUE;
   }
-  if (debug)
-    print_err(0, "contact_on : 0x%X", parser_when); 
 }
 
 contact\ [^;]+;       {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: contact specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2792,27 +2712,27 @@ contact\ [^;]+;       {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_contact != NULL)
+  if (obj.contact != NULL)
   {
-        FREE(parser_contact);
+        FREE(obj.contact);
   }
-  parser_contact = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_contact");
-  strncpy( parser_contact, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.contact = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.contact");
+  strncpy( obj.contact, parser_pos1, parser_pos2 - parser_pos1 );
 
-  parser_contact[ parser_pos2 - parser_pos1 ] = '\0';
-  temp_char = do_set_replace(parser_contact);
+  obj.contact[ parser_pos2 - parser_pos1 ] = '\0';
+  temp_char = do_set_replace(obj.contact);
   if (temp_char != NULL)
   {
-	FREE(parser_contact);
-	parser_contact = temp_char;
+	FREE(obj.contact);
+	obj.contact = temp_char;
   }
 
   if (debug)
-    print_err(0, "contact : %s", parser_contact); 
+    print_err(0, "contact : %s", obj.contact);
 }
 
 child\ [^;]+;         {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: child specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2831,23 +2751,23 @@ child\ [^;]+;         {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_child != NULL)
+  if (obj.child != NULL)
   {
-        FREE(parser_child);
+        FREE(obj.child);
   }
-  parser_child = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_child");
+  obj.child = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.child");
 
-  strncpy( parser_child, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_child[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.child, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.child[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "child : %s", parser_child); 
+    print_err(0, "child : %s", obj.child);
 #warning child does not do anything
 }
 
 
 (dep|parent)\ [^;]+;           {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: dep/parent specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2866,27 +2786,27 @@ child\ [^;]+;         {
         print_err(1, "missing close quote on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  parser_dep_tmp = MALLOC(sizeof(struct nei_list), "parser.l:parser_dep");
+  obj.dep_tmp = MALLOC(sizeof(struct nei_list), "parser.l:obj.dep");
 
   /* Extract the textual name and save it */
-  parser_dep_tmp->nei_name = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_dep");
+  obj.dep_tmp->nei_name = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.dep");
 
-  strncpy( parser_dep_tmp->nei_name, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_dep_tmp->nei_name[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.dep_tmp->nei_name, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.dep_tmp->nei_name[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "dep : %s", parser_dep_tmp->nei_name); 
+    print_err(0, "dep : %s", obj.dep_tmp->nei_name);
 
   /* Link it in with other elements */
-  parser_dep_tmp->next = parser_dep;
+  obj.dep_tmp->next = obj.dep;
 
   /* move head */
-  parser_dep = parser_dep_tmp;
+  obj.dep = obj.dep_tmp;
 }
 
 
 page\ [^;]+;          {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: page specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2910,21 +2830,21 @@ page\ [^;]+;          {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
-  if (parser_page != NULL)
+  if (obj.page != NULL)
   {
-        FREE(parser_page);
+        FREE(obj.page);
   }
-  parser_page = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_page");
+  obj.page = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.page");
 
-  strncpy( parser_page, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_page[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.page, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.page[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "page : %s", parser_page); 
+    print_err(0, "page : %s", obj.page);
 }
 
 also-notify\ [^;]+;   {
-  if (parser_name == NULL)
+  if (obj.name == NULL)
         print_err(1, "WARNING: also-notify specified when not inside an object at line %d", line_no);
 
   /* Search for extra newlines that are not being counted */
@@ -2943,17 +2863,17 @@ also-notify\ [^;]+;   {
 	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
 	break;
   }
- if (parser_also != NULL)
+ if (obj.also != NULL)
   {
-        FREE(parser_also);
+        FREE(obj.also);
   }
-  parser_also = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_name");
+  obj.also = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:obj.name");
 
-  strncpy( parser_also, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_also[ parser_pos2 - parser_pos1 ] = '\0';
+  strncpy( obj.also, parser_pos1, parser_pos2 - parser_pos1 );
+  obj.also[ parser_pos2 - parser_pos1 ] = '\0';
 
   if (debug)
-    print_err(0, "also-notify : %s", parser_also); 
+    print_err(0, "also-notify : %s", obj.also);
 }
 
 
@@ -2974,8 +2894,7 @@ also-notify\ [^;]+;   {
 	if (debug)
 		print_err(0, "close object: %s", yytext);
 	add_object();
-	parser_obj_i_numfailures = -1;
-	parser_obj_i_pageinterval = -1;
+	reset_object();
   }
 
 }
@@ -3045,12 +2964,15 @@ void open_new_file(char *filename, FILE *current_file)
 			print_err(1, "parser.l: include \"%s\" in a managed config names a "
 				"path; only plain filenames are read from %s",
 				filename, confgen_statedir());
+			badconfig = TRUE;
 			return;
 		}
 		snprintf(sibling, sizeof(sibling), "%s", save_current_parsing_filename);
 		slash = strrchr(sibling, '/');
-		if (slash == NULL)
+		if (slash == NULL) {
+			badconfig = TRUE;
 			return;
+		}
 		snprintf(slash + 1, sizeof(sibling) - (size_t)(slash + 1 - sibling),
 			"%s", filename);
 		new_file = fopen(sibling, "r");
@@ -3087,6 +3009,7 @@ void open_new_file(char *filename, FILE *current_file)
 
 	if (new_file == NULL)
 	{
+		badconfig = TRUE;
                 perror(filename);
                 return;
 	}
@@ -3165,132 +3088,134 @@ void add_object()
 	struct all_elements_list *new_ele = NULL;
 	struct my_hostent *hp = NULL;
 
-	if (parser_name == NULL)
+	if (obj.name == NULL)
 	{
 		print_err(1, "ending object that was never begun? %d ", 
 			line_no);
-		valid_obj = 0;
+		badconfig = TRUE;
 		return;
 	}
-	if (find_object_by_name(parser_name) != NULL)
+	if (find_object_by_name(obj.name) != NULL)
 	{
-		print_err(1, "WARNING: more than one object named %s - Results may not be as expected", parser_name);
+		print_err(1, "Duplicate object %s", obj.name);
+		valid_obj = 0;
 	}
 
-	if (parser_ip == NULL)
+	if (obj.ip == NULL)
 	{
 		print_err(1, "no ip/dns name specified for object %s", 
-			parser_name);
+			obj.name);
 		valid_obj = 0;
 	}
-	hp = my_gethostbyname(parser_ip, -1);
-	if (hp == NULL)
+	if (obj.ip != NULL)
+		hp = my_gethostbyname(obj.ip, -1);
+	if (obj.ip != NULL && hp == NULL)
 	{
-		print_err(1, "%s is not a valid dns name, not monitoring", parser_ip);
+		print_err(1, "%s is not a valid dns name, not monitoring", obj.ip);
 		valid_obj = 0;
 	}
 
-	if (parser_i_type == -1)
+	if (obj.i_type == -1)
 	{
 		print_err(1, "unable to determine check type for object %s", 
-			parser_name);
+			obj.name);
 		valid_obj = 0;
 	}
-	if (parser_port == NULL)
+	if (obj.port == NULL)
 	{
-		if (parser_i_type == SYSM_TYPE_RADIUS)
+		if (obj.i_type == SYSM_TYPE_RADIUS)
 		{
-			parser_i_port = RADIUS_PORTNUM;
+			obj.i_port = RADIUS_PORTNUM;
 		} else {
-			parser_i_port = 0;
+			obj.i_port = 0;
 		}
 	}
 
-	if (parser_i_type == SYSM_TYPE_WWW)
+	if (obj.i_type == SYSM_TYPE_WWW)
 	{
-		if (parser_url == NULL || parser_urltext == NULL)
+		if (obj.url == NULL || obj.urltext == NULL)
 		{
-			print_err(1, "No url or URLText specified for http check of %s object", parser_name);
+			print_err(1, "No url or URLText specified for http check of %s object", obj.name);
 			valid_obj=0;
 		}
 		/* Set default port, unless specified */
-		if (parser_port == NULL)
+		if (obj.port == NULL)
 		{
-			parser_i_port = 80;
+			obj.i_port = 80;
 		}
 	}
-	if ( (parser_i_type == SYSM_TYPE_IMAP) || 
-		(parser_i_type == SYSM_TYPE_POP3) ||
-		(parser_i_type == SYSM_TYPE_POP2) || 
-		(parser_i_type == SYSM_TYPE_RADIUS) )
+	if ( (obj.i_type == SYSM_TYPE_IMAP) ||
+		(obj.i_type == SYSM_TYPE_POP3) ||
+		(obj.i_type == SYSM_TYPE_POP2) ||
+		(obj.i_type == SYSM_TYPE_RADIUS) )
 	{
-		if (parser_username == NULL)
+		if (obj.username == NULL)
 		{
 			print_err(1, "no username specified for object %s\n",
-				parser_name);
+				obj.name);
 			valid_obj = 0;
 		}
-		if (parser_password == NULL)
+		if (obj.password == NULL)
 		{
 			print_err(1, "no password specified for object %s\n",
-				parser_name);
+				obj.name);
 			valid_obj = 0;
 		}
-		if (parser_secret == NULL && 
-			parser_i_type == SYSM_TYPE_RADIUS)
+		if (obj.secret == NULL &&
+			obj.i_type == SYSM_TYPE_RADIUS)
 		{
 			print_err(1, "no radius secret specified for object %s\n",
-				parser_name);
+				obj.name);
 			valid_obj = 0;
 		}
 	}
-	if (parser_i_type == SYSM_TYPE_DNS)
+	if (obj.i_type == SYSM_TYPE_DNS)
 	{
-		if (parser_dns_query == NULL)
+		if (obj.dns_query == NULL)
 		{
 			print_err(1, "no dns-query specified for object %s\n",
-				parser_name);
+				obj.name);
 			valid_obj =0;
 		}
 	}
 
-	if (parser_i_type == SYSM_TYPE_SNMP) 
+	if (obj.i_type == SYSM_TYPE_SNMP)
 	{
-		if (parser_oid == NULL)
+		if (obj.oid == NULL)
 		{
-			if (parser_i_snmp_type != SYSM_SNMP_TYPE_REBOOT)
+			if (obj.i_snmp_type != SYSM_SNMP_TYPE_REBOOT)
 			{
 	                        print_err(1, "no oid specified for object %s\n",
-					parser_name);
+					obj.name);
 				valid_obj = 0;
 			}
 		}
-		if (parser_i_snmp_type == -1)
+		if (obj.i_snmp_type == -1)
 		{
 			print_err(1, "no (valid) snmp-type for object %s\n", 
-				parser_name);
+				obj.name);
 			valid_obj = 0;
 		}
-		if (parser_community == NULL)
+		if (obj.community == NULL)
 		{
                         print_err(1, "no community specified for object %s\n",
-                                parser_name);
+                                obj.name);
                         valid_obj = 0;
 		}
 	}
 
 	/* should we require a description?  if so, uncomment this:
-	if (parser_desc == NULL)
+	if (obj.desc == NULL)
 	{
 		print_err(1, "no description specified for object %s", 
-			parser_name);
+			obj.name);
 		valid_obj = 0;
 	}
 	 */
 
 	/* not required arguments:
-		parser_spawn, parser_contact, parser_dep, parser_page, 
-		parser_also 
+		obj.spawn, obj.contact, obj.dep, obj.page,
+		obj.also
 	 */
 
 	if (valid_obj)
@@ -3298,22 +3223,22 @@ void add_object()
 		if (debug)
 		{
 		  print_err(0, "valid object, so ADDING OBJECT: %s", 
-		    parser_name);
+		    obj.name);
 		}
 		new_ele = MALLOC(sizeof(struct all_elements_list), "parser.l:new_ele");
 		new_ele->next = NULL;
 		new_ele->value = MALLOC(sizeof(struct graph_elements), "parser.l:new_ele->value");
 
 		/* NULL this out, otherwise we will FREE it above */
-		new_ele->value->unique_name = parser_name;
+		new_ele->value->unique_name = obj.name;
 		new_ele->value->tot_nei = 0;
 		new_ele->value->num_dep = 0;
-		parser_name = NULL;
+		obj.name = NULL;
 
 		new_ele->value->data = MALLOC(sizeof(struct hostinfo), "parser.l:new_ele->value->data");
 
 		/* LOAD DATA into structure */
-		new_ele->value->data->hostname = STRDUP(parser_ip, "hostname");
+		new_ele->value->data->hostname = STRDUP(obj.ip, "hostname");
 
 		/*
 		 * Keep what the name resolved to, not just the name.
@@ -3335,39 +3260,39 @@ void add_object()
 				new_ele->value->data->ipv4_str =
 					STRDUP(dotted, "parser.l:ipv4_str");
 		}
-		new_ele->value->data->type = parser_i_type;
-		new_ele->value->data->port = parser_i_port;
-		new_ele->value->data->reverse = parser_reverse;
-		new_ele->value->data->snmp_octets = parser_snmp_octets;
-		new_ele->value->data->trap_alert = parser_trap_alert;
-		new_ele->value->data->rtt_threshold = parser_i_rtt_threshold;
-		new_ele->value->data->jitter_threshold = parser_i_jitter_threshold;
-		new_ele->value->data->rtt_samples = parser_i_rtt_samples;
-		new_ele->value->data->rtt_interval = parser_i_rtt_interval;
+		new_ele->value->data->type = obj.i_type;
+		new_ele->value->data->port = obj.i_port;
+		new_ele->value->data->reverse = obj.reverse;
+		new_ele->value->data->snmp_octets = obj.snmp_octets;
+		new_ele->value->data->trap_alert = obj.trap_alert;
+		new_ele->value->data->rtt_threshold = obj.i_rtt_threshold;
+		new_ele->value->data->jitter_threshold = obj.i_jitter_threshold;
+		new_ele->value->data->rtt_samples = obj.i_rtt_samples;
+		new_ele->value->data->rtt_interval = obj.i_rtt_interval;
 		new_ele->value->data->max_wakeup_retries = 0;  /* 0 = use DEFAULT_MAX_WAKEUP_RETRIES */
-		new_ele->value->data->contact_when = parser_when;
+		new_ele->value->data->contact_when = obj.when;
 		new_ele->value->data->unique_id = gen_unique_id();
-		if (parser_desc == NULL)
+		if (obj.desc == NULL)
 		{
 			print_err(1, "WARNING: object has no descripton near line %d", line_no);
 			new_ele->value->data->message = NULL;
 		}
 		else
-			new_ele->value->data->message = STRDUP(parser_desc,"message");
-                if (parser_group == NULL)
+			new_ele->value->data->message = STRDUP(obj.desc,"message");
+                if (obj.group == NULL)
                 {
                         new_ele->value->data->group = NULL;
                 }
                 else
-                        new_ele->value->data->group = STRDUP(parser_group,"group");
+                        new_ele->value->data->group = STRDUP(obj.group,"group");
 		new_ele->value->data->snmp_community = NULL;
 		new_ele->value->data->snmp_oid = NULL;
 		new_ele->value->data->snmp_oid_sec = NULL;
 		new_ele->value->data->snmp_up_msg = NULL;
 		new_ele->value->data->snmp_down_msg = NULL;
-		if (parser_obj_pmesg != NULL)
+		if (obj.pmesg != NULL)
 		{
-			new_ele->value->data->pmesg = STRDUP(parser_obj_pmesg, "obj_pmesg");
+			new_ele->value->data->pmesg = STRDUP(obj.pmesg, "obj_pmesg");
 		} else {
 			new_ele->value->data->pmesg = NULL;
 		}
@@ -3383,22 +3308,9 @@ void add_object()
 		new_ele->value->data->contacted = FALSE;
 		new_ele->value->data->queued = FALSE;
 		new_ele->value->data->trace = FALSE;
-		if (parser_queuetime != NULL)
-		{
-			if (parser_obj_i_queuetime != -1)
-			{
-				new_ele->value->data->queuetime = parser_obj_i_queuetime;
-			} else {
-				new_ele->value->data->queuetime = parser_i_queuetime;
-			}
-		} else {
-			if (parser_i_queuetime == -1)
-			{
-				new_ele->value->data->queuetime = queuetime;
-			} else {
-				new_ele->value->data->queuetime = parser_i_queuetime;
-			}
-		}
+		new_ele->value->data->queuetime = obj.i_queuetime >= 0 ?
+			obj.i_queuetime :
+			(parser_i_queuetime >= 0 ? parser_i_queuetime : DEFAULT_QUEUETIME);
 		if (debug)
 		{
 			print_err(1, "%s : obj->queuetime = %d / dflt %d",
@@ -3407,9 +3319,9 @@ void add_object()
 		}
 
 		/* Set per-object pageinterval: use per-object value if set, otherwise -1 to indicate "use global" */
-		if (parser_obj_i_pageinterval != -1)
+		if (obj.i_pageinterval != -1)
 		{
-			new_ele->value->data->pageinterval = parser_obj_i_pageinterval;
+			new_ele->value->data->pageinterval = obj.i_pageinterval;
 		} else {
 			new_ele->value->data->pageinterval = -1; /* Use global at runtime */
 		}
@@ -3430,146 +3342,146 @@ void add_object()
 		new_ele->value->data->last_recovery = 0;
 		new_ele->value->data->system_uptime = 0;
 
-		if (parser_contact != NULL)
+		if (obj.contact != NULL)
 		{
-			new_ele->value->data->contact = STRDUP(parser_contact,"contact");
-			FREE(parser_contact);
-			parser_contact = NULL;
+			new_ele->value->data->contact = STRDUP(obj.contact,"contact");
+			FREE(obj.contact);
+			obj.contact = NULL;
 		} else {
 			new_ele->value->data->contact = NULL;
 		}
-		if (parser_i_type ==SYSM_TYPE_RADIUS && (parser_secret != NULL))
+		if (obj.i_type ==SYSM_TYPE_RADIUS && (obj.secret != NULL))
 		{
-			new_ele->value->data->secret = STRDUP(parser_secret,"secret");
-			FREE(parser_secret);
-			parser_secret = NULL;
+			new_ele->value->data->secret = STRDUP(obj.secret,"secret");
+			FREE(obj.secret);
+			obj.secret = NULL;
 		} else {
 			new_ele->value->data->secret = NULL;
 		}
-		if (parser_i_type == SYSM_TYPE_PKTLOSS)
+		if (obj.i_type == SYSM_TYPE_PKTLOSS)
 		{
 			/* Initialize packet loss defaults */
 			/* Alert on any loss unless the object said otherwise. */
 			new_ele->value->data->pktloss_tolerance =
-				(parser_i_pktloss_tolerance >= 0) ?
-					(unsigned int)parser_i_pktloss_tolerance : 0;
+				(obj.i_pktloss_tolerance >= 0) ?
+					(unsigned int)obj.i_pktloss_tolerance : 0;
 			new_ele->value->data->pktloss_history_hours = PKTLOSS_DEFAULT_HISTORY;
 			new_ele->value->data->pktloss_last_check = 0;
 		}
-		new_ele->value->data->max_down = parser_obj_i_numfailures >= 0 ?
-			parser_obj_i_numfailures :
+		new_ele->value->data->max_down = obj.i_numfailures >= 0 ?
+			obj.i_numfailures :
 			(parser_i_numfailures >= 0 ? parser_i_numfailures : numfailures);
 
 		/* If snmp test and configured oid, use it */
-		if ((parser_i_type == SYSM_TYPE_SNMP) && (parser_oid != NULL))
+		if ((obj.i_type == SYSM_TYPE_SNMP) && (obj.oid != NULL))
 		{
-			new_ele->value->data->snmp_oid = STRDUP(parser_oid, "OID");
-                        FREE(parser_oid);
-                        parser_oid = NULL;
+			new_ele->value->data->snmp_oid = STRDUP(obj.oid, "OID");
+                        FREE(obj.oid);
+                        obj.oid = NULL;
 		} else {
 			new_ele->value->data->snmp_oid = NULL;
 		}
 
 		/* If snmp secondary oid configured, use it */
-		if ((parser_i_type == SYSM_TYPE_SNMP) && (parser_snmp_oid_sec != NULL))
+		if ((obj.i_type == SYSM_TYPE_SNMP) && (obj.snmp_oid_sec != NULL))
 		{
-			new_ele->value->data->snmp_oid_sec = STRDUP(parser_snmp_oid_sec, "OID_SEC");
-                        FREE(parser_snmp_oid_sec);
-                        parser_snmp_oid_sec = NULL;
+			new_ele->value->data->snmp_oid_sec = STRDUP(obj.snmp_oid_sec, "OID_SEC");
+                        FREE(obj.snmp_oid_sec);
+                        obj.snmp_oid_sec = NULL;
 		} else {
 			new_ele->value->data->snmp_oid_sec = NULL;
 		}
 
-		if (parser_snmp_type != NULL)
+		if (obj.snmp_type != NULL)
 		{
-			new_ele->value->data->snmp_test_type = parser_i_snmp_type;
+			new_ele->value->data->snmp_test_type = obj.i_snmp_type;
 		}
 
-		new_ele->value->data->snmp_version = parser_snmp_version;
+		new_ele->value->data->snmp_version = obj.snmp_version;
 
-		if (parser_i_snmp_type == SYSM_SNMP_TYPE_REBOOT)
+		if (obj.i_snmp_type == SYSM_SNMP_TYPE_REBOOT)
 		{
 			if (new_ele->value->data->snmp_oid != NULL)
 				FREE(new_ele->value->data->snmp_oid);
 			new_ele->value->data->snmp_oid = STRDUP(SNMP_SYSTEM_SYSUPTIME, "uptime oid");
 			new_ele->value->data->max_down = 1;
 		}
-		if (parser_snmp_high != NULL)
+		if (obj.snmp_high != NULL)
 		{
-			new_ele->value->data->snmp_high = parser_i_snmp_high;
+			new_ele->value->data->snmp_high = obj.i_snmp_high;
 		}
-		if (parser_snmp_low != NULL)
+		if (obj.snmp_low != NULL)
 		{
-			new_ele->value->data->snmp_low = parser_i_snmp_low;
+			new_ele->value->data->snmp_low = obj.i_snmp_low;
 		}
-		if (parser_snmp_exact != NULL)
+		if (obj.snmp_exact != NULL)
 		{
-			new_ele->value->data->snmp_exact = parser_i_snmp_exact;
+			new_ele->value->data->snmp_exact = obj.i_snmp_exact;
 		}
-		if (parser_snmp_rate != NULL)
+		if (obj.snmp_rate != NULL)
 		{
-			new_ele->value->data->snmp_rate = parser_i_snmp_rate;
+			new_ele->value->data->snmp_rate = obj.i_snmp_rate;
 		}
 
 
-		if (parser_community != NULL)
+		if (obj.community != NULL)
 		{
-			new_ele->value->data->snmp_community = STRDUP(parser_community,"community");
-                        FREE(parser_community);
-                        parser_community = NULL;
+			new_ele->value->data->snmp_community = STRDUP(obj.community,"community");
+                        FREE(obj.community);
+                        obj.community = NULL;
 
 		} else {
 			new_ele->value->data->snmp_community = NULL;
 		}
 
-		if (parser_dns_query != NULL)
+		if (obj.dns_query != NULL)
 		{
-			new_ele->value->data->dns_query = STRDUP(parser_dns_query, "new_ele:dns_query");
-                        FREE(parser_dns_query);
-                        parser_dns_query = NULL;
+			new_ele->value->data->dns_query = STRDUP(obj.dns_query, "new_ele:dns_query");
+                        FREE(obj.dns_query);
+                        obj.dns_query = NULL;
 		} else {
 			new_ele->value->data->dns_query = NULL;
 		}
 
 		/* Copy DNS flags */
-		new_ele->value->data->dns_aa = parser_dns_aa;
-		new_ele->value->data->dns_recursion = parser_dns_recursion;
+		new_ele->value->data->dns_aa = obj.dns_aa;
+		new_ele->value->data->dns_recursion = obj.dns_recursion;
 
-		if (parser_username != NULL)
+		if (obj.username != NULL)
 		{
-			new_ele->value->data->username = STRDUP(parser_username,"username");
+			new_ele->value->data->username = STRDUP(obj.username,"username");
 		} else {
 			new_ele->value->data->username = NULL;
 		}
-		if (parser_password != NULL)
+		if (obj.password != NULL)
 		{
-			new_ele->value->data->password = STRDUP(parser_password,"password");
-                        FREE(parser_password);
-                        parser_password = NULL;
+			new_ele->value->data->password = STRDUP(obj.password,"password");
+                        FREE(obj.password);
+                        obj.password = NULL;
 		} else {
 			new_ele->value->data->password = NULL;
 		}
-		if (parser_url != NULL)
+		if (obj.url != NULL)
 		{
-			new_ele->value->data->url = STRDUP(parser_url,"URL");
-			FREE(parser_url);
-			parser_url = NULL;
+			new_ele->value->data->url = STRDUP(obj.url,"URL");
+			FREE(obj.url);
+			obj.url = NULL;
 		} else {
 			new_ele->value->data->url = NULL;
 		}
-		if (parser_urltext != NULL)
+		if (obj.urltext != NULL)
 		{
-			new_ele->value->data->url_text = STRDUP(parser_urltext,"URL text");
-			FREE(parser_urltext);
-			parser_urltext = NULL;
+			new_ele->value->data->url_text = STRDUP(obj.urltext,"URL text");
+			FREE(obj.urltext);
+			obj.urltext = NULL;
 		} else {
 			new_ele->value->data->url_text = NULL;
 		}
-		if (parser_spawn != NULL)
+		if (obj.spawn != NULL)
 		{
-			new_ele->value->data->command = STRDUP(parser_spawn,"spawn command");
-			FREE(parser_spawn);
-			parser_spawn = NULL;
+			new_ele->value->data->command = STRDUP(obj.spawn,"spawn command");
+			FREE(obj.spawn);
+			obj.spawn = NULL;
 		} else {
 			new_ele->value->data->command = NULL;
 		}
@@ -3577,9 +3489,9 @@ void add_object()
 
 		/* Count dependencies */
 		new_ele->value->num_dep = 0; /* init */
-		for (parser_dep_tmp = parser_dep;
-			parser_dep_tmp != NULL;
-			parser_dep_tmp = parser_dep_tmp->next )
+		for (obj.dep_tmp = obj.dep;
+			obj.dep_tmp != NULL;
+			obj.dep_tmp = obj.dep_tmp->next )
 		{
 			new_ele->value->num_dep++;
 		}
@@ -3590,11 +3502,11 @@ void add_object()
 			/* XXX/BUG: leaking */
 			new_ele->value->dep_txt_name = MALLOC(sizeof(char *) * new_ele->value->num_dep, "nei_txt_name[]");
 
-                	for (parser_dep_tmp = parser_dep;
-	                        parser_dep_tmp != NULL;
-	                        parser_dep_tmp = parser_dep_tmp->next )
+			for (obj.dep_tmp = obj.dep;
+	                        obj.dep_tmp != NULL;
+	                        obj.dep_tmp = obj.dep_tmp->next )
 	                {
-	                        new_ele->value->dep_txt_name[temp_int] = STRDUP(parser_dep_tmp->nei_name,"NEI name");
+	                        new_ele->value->dep_txt_name[temp_int] = STRDUP(obj.dep_tmp->nei_name,"NEI name");
 				temp_int++;
 	                }
 		}
@@ -3613,16 +3525,9 @@ void add_object()
 		}
 
 	} else {
-		print_err(1, "did not add object %s as it was not valid", parser_name);
+		badconfig = TRUE;
+		print_err(1, "did not add object %s as it was not valid", obj.name);
 	}
-
-	if (parser_dep != NULL)
-	{
-		/* Free parser_dep linked list */
-		free_struct_nei_list(parser_dep);
-		parser_dep = NULL;
-	}
-	parser_dep_tmp = NULL;
 
 }
 
@@ -3653,34 +3558,69 @@ void free_struct_nei_list(struct nei_list *freethis)
 	}
 }
 
+static void reset_object(void)
+{
+	if (obj.dep != NULL)
+		free_struct_nei_list(obj.dep);
+	if (obj.name != NULL) FREE(obj.name);
+	if (obj.pmesg != NULL) FREE(obj.pmesg);
+	if (obj.ip != NULL) FREE(obj.ip);
+	if (obj.type != NULL) FREE(obj.type);
+	if (obj.port != NULL) FREE(obj.port);
+	if (obj.desc != NULL) FREE(obj.desc);
+	if (obj.group != NULL) FREE(obj.group);
+	if (obj.dns_query != NULL) FREE(obj.dns_query);
+	if (obj.spawn != NULL) FREE(obj.spawn);
+	if (obj.contact != NULL) FREE(obj.contact);
+	if (obj.child != NULL) FREE(obj.child);
+	if (obj.rtt_threshold != NULL) FREE(obj.rtt_threshold);
+	if (obj.pktloss_tolerance != NULL) FREE(obj.pktloss_tolerance);
+	if (obj.jitter_threshold != NULL) FREE(obj.jitter_threshold);
+	if (obj.rtt_samples != NULL) FREE(obj.rtt_samples);
+	if (obj.rtt_interval != NULL) FREE(obj.rtt_interval);
+	if (obj.page != NULL) FREE(obj.page);
+	if (obj.also != NULL) FREE(obj.also);
+	if (obj.secret != NULL) FREE(obj.secret);
+	if (obj.username != NULL) FREE(obj.username);
+	if (obj.community != NULL) FREE(obj.community);
+	if (obj.oid != NULL) FREE(obj.oid);
+	if (obj.snmp_oid_sec != NULL) FREE(obj.snmp_oid_sec);
+	if (obj.snmp_type != NULL) FREE(obj.snmp_type);
+	if (obj.snmp_low != NULL) FREE(obj.snmp_low);
+	if (obj.snmp_high != NULL) FREE(obj.snmp_high);
+	if (obj.snmp_exact != NULL) FREE(obj.snmp_exact);
+	if (obj.snmp_rate != NULL) FREE(obj.snmp_rate);
+	if (obj.password != NULL) FREE(obj.password);
+	if (obj.url != NULL) FREE(obj.url);
+	if (obj.urltext != NULL) FREE(obj.urltext);
+	obj = object_defaults;
+}
+
+int parser_block_open(void)
+{
+	return obj.name != NULL || parser_in_spawns_block;
+}
+
 void initalize_parser()
 {
-	if (parser_name != NULL)
-		FREE(parser_name);
+	reset_object();
+	parser_in_spawns_block = FALSE;
+	parser_logging_fac = 0;
+	parser_statusfile_type = 0;
+	if (parser_cssfile != NULL) FREE(parser_cssfile);
+	parser_cssfile = NULL;
+	if (parser_minnumfailures != NULL) FREE(parser_minnumfailures);
+	parser_minnumfailures = NULL;
+	if (parser_flaptime != NULL) FREE(parser_flaptime);
+	parser_flaptime = NULL;
+	if (parser_sitename != NULL) FREE(parser_sitename);
+	if (parser_sitedesc != NULL) FREE(parser_sitedesc);
+	if (parser_aggregator != NULL) FREE(parser_aggregator);
+	if (parser_agg_token != NULL) FREE(parser_agg_token);
 	if (parser_pmesg != NULL)
 		FREE(parser_pmesg);
-	if (parser_obj_pmesg != NULL)
-		FREE(parser_obj_pmesg);
-	if (parser_ip != NULL)
-		FREE(parser_ip);
 	if (parser_root != NULL)
 		FREE(parser_root);
-	if (parser_type != NULL)
-		FREE(parser_type);
-	if (parser_port != NULL)
-		FREE(parser_port);
-	if (parser_desc != NULL)
-		FREE(parser_desc);
-        if (parser_group != NULL)
-                FREE(parser_group);
-	if (parser_dns_query != NULL)
-		FREE(parser_dns_query);
-	if (parser_spawn != NULL)
-		FREE(parser_spawn);
-	if (parser_contact != NULL)
-		FREE(parser_contact);
-	if (parser_child != NULL)
-		FREE(parser_child);
 	if (parser_sender != NULL)
 		FREE(parser_sender);
 	if (parser_subject != NULL)
@@ -3711,24 +3651,8 @@ void initalize_parser()
 		FREE(parser_statustempdir);
 	if (parser_logging != NULL)
 		FREE(parser_logging);
-	if (parser_page != NULL)
-		FREE(parser_page);
-	if (parser_also != NULL)
-		FREE(parser_also);
-	if (parser_secret != NULL)
-		FREE(parser_secret);
-	if (parser_username != NULL)
-		FREE(parser_username);
-	if (parser_password != NULL)
-		FREE(parser_password);
-	if (parser_url != NULL)
-		FREE(parser_url);
-	if (parser_urltext != NULL)
-		FREE(parser_urltext);
 	if (parser_include != NULL)
 		FREE(parser_include);
-	if (parser_queuetime != NULL)
-		FREE(parser_queuetime);
 	if (parser_dnsexpire != NULL)
 		FREE(parser_dnsexpire);
 	if (parser_dnslog != NULL)
@@ -3739,43 +3663,15 @@ void initalize_parser()
 		FREE(parser_eq);
 	if (parser_value != NULL)
 		FREE(parser_value);
-	if (parser_snmp_type != NULL)
-		FREE(parser_snmp_type);
-	if (parser_snmp_low != NULL)
-		FREE(parser_snmp_low);
-	if (parser_snmp_high != NULL)
-		FREE(parser_snmp_high);
-	if (parser_snmp_exact != NULL)
-		FREE(parser_snmp_exact);
 	if (parser_dateformat != NULL)
 		FREE(parser_dateformat);
-	if (parser_community != NULL)
-		FREE(parser_community);
-	if (parser_oid != NULL)
-		FREE(parser_community);
-	if (parser_snmp_oid_sec != NULL)
-		FREE(parser_snmp_oid_sec);
 
 /* null stuff out */
 	parser_value = NULL;
 	parser_eq = NULL;
-	parser_name = NULL;
 	parser_pmesg = NULL;
-	parser_obj_pmesg = NULL;
-	parser_ip = NULL;
 	parser_root = NULL;
-	parser_type = NULL;
-	parser_port = NULL;
-	parser_i_port = 0;
 	parser_i_numfailures = -1;
-	parser_desc = NULL;
-	parser_group = NULL;
-	parser_dns_query = NULL;
-	parser_dns_aa = FALSE;
-	parser_dns_recursion = FALSE;
-	parser_spawn = NULL;
-	parser_contact = NULL;
-	parser_child = NULL;
 	parser_sender = NULL;
 	parser_subject = NULL;
 	parser_upcolor = NULL;
@@ -3797,18 +3693,8 @@ void initalize_parser()
 	parser_statustempdir = NULL;
 	parser_pidfile = STRDUP (PIDFILE, "default PID file name");
 	parser_logging = NULL;
-	parser_page = NULL;
-	parser_also = NULL;
-	parser_secret = NULL;
-	parser_username = NULL;
-	parser_password = NULL;
-	parser_url = NULL;
-	parser_urltext = NULL;
 	parser_include = NULL;
-	parser_queuetime = NULL;
-	parser_obj_i_queuetime = -1;
-	parser_obj_i_pageinterval = -1;
-	parser_obj_i_numfailures = -1;
+	parser_i_queuetime = -1;
 	parser_dnsexpire = NULL;
 	parser_dnslog = NULL;
 	parser_i_pageinterval = -1;
@@ -3817,24 +3703,7 @@ void initalize_parser()
 	parser_nologconnects = FALSE;
 	parser_nosubject = FALSE;
 	parser_catch_snmptrap = 0;
-	parser_trap_alert = FALSE;
-	parser_rtt_threshold = NULL;
-	parser_i_rtt_threshold = RTT_DEFAULT_THRESHOLD_MS;
-	parser_jitter_threshold = NULL;
-	parser_i_jitter_threshold = 0;
-	parser_rtt_samples = NULL;
-	parser_i_rtt_samples = 5;  /* Default: 5 samples */
-	parser_rtt_interval = NULL;
-	parser_i_rtt_interval = RTT_DEFAULT_INTERVAL_MS;
 	parser_html_refresh = 60;
-	parser_snmp_type = NULL;
-	parser_snmp_version = SNMP_VERSION_2C;
-	parser_snmp_low = NULL;
-	parser_snmp_high = NULL;
-	parser_snmp_exact = NULL;
-	parser_community = NULL;
-	parser_oid = NULL;
-	parser_snmp_oid_sec = NULL;
 	parser_dateformat = NULL;
 }
 
