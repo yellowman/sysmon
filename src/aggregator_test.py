@@ -78,7 +78,23 @@ object test {{
                     os.kill(proc.pid, signal.SIGPIPE)
                     tls.sendall(b"VERS\r\n")
                     assert tls.recv(1024)
+                    proc.send_signal(signal.SIGUSR2)
+                    for _ in range(40):
+                        if "monitoring PAUSED" in log.read_text():
+                            break
+                        time.sleep(0.1)
+                    assert "monitoring PAUSED" in log.read_text()
+                    time.sleep(2)  # Let the watch loop enter the pause loop.
             print("Reconnect, log rotation and SIGPIPE passed", flush=True)
+            with listener.accept()[0] as peer:
+                peer.settimeout(8)
+                with ctx.wrap_socket(peer, server_side=True) as tls:
+                    assert tls.recv(1024) == b"HELLO test test\r\n"
+                    tls.sendall(b"333 welcome\r\n")
+                    tls.sendall(b"VERS\r\n")
+                    assert tls.recv(1024)
+                    assert "monitoring unpaused" not in log.read_text()
+            print("Reconnected while paused", flush=True)
         finally:
             if proc.poll() is None:
                 proc.terminate()

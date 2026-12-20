@@ -1990,6 +1990,8 @@ do_watch(char *cmdname, int listenport, char *myhostname)
 		while (paused && !gotsighup && !stop_daemon)
 		{
 			time(&now_t);
+			/* A pause stops new checks. Keep the management link alive. */
+			aggregator_poll(now_t);
 			service_checks(now_t);
 			wakeup_checks(now_t);
 			do_tree_periodic(now_t);
