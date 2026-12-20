@@ -46,10 +46,60 @@ static void test_outage(int alternate)
 	assert(host.last_recovery == 112 && host.totaldown == 9);
 }
 
+static void test_options(void)
+{
+	char path[] = "/tmp/sysmon-options.XXXXXXXX";
+	int fd = mkstemp(path);
+	FILE *file;
+	struct hostinfo *a, *b, *c;
+
+	assert(fd >= 0);
+	file = fdopen(fd, "w");
+	assert(file != NULL);
+	fputs("root = \"a\";\nconfig numfailures 5;\nconfig pageinterval 60;\n"
+	    "object a {\n ip \"127.0.0.1\";\n type tcp;\n port 1;\n desc \"a\";\n"
+	    " numfailures 2;\n pageinterval 15;\n};\n"
+	    "object b {\n ip \"127.0.0.1\";\n type tcp;\n port 2;\n desc \"b\";\n"
+	    " dep \"a\";\n config numfailures 3;\n config pageinterval 0;\n};\n"
+	    "object c {\n ip \"127.0.0.1\";\n type tcp;\n port 3;\n desc \"c\";\n"
+	    " dep \"a\";\n};\n", file);
+	assert(fclose(file) == 0);
+	currenthead = loadconfig(path);
+	unlink(path);
+	assert(!badconfig && currenthead);
+	update_globs_from_parser();
+	a = find_object_by_name("a")->data;
+	b = find_object_by_name("b")->data;
+	c = find_object_by_name("c")->data;
+	assert(a->max_down == 2 && a->pageinterval == 15);
+	assert(b->max_down == 3 && b->pageinterval == 0);
+	assert(c->max_down == 5 && c->pageinterval == -1 && pageinterval == 60);
+
+	pages = 0;
+	b->lastcheck = SYSM_TIMEDOUT;
+	b->contacted = TRUE;
+	b->lastcontacted = 100;
+	periodic_page(4000);
+	assert(pages == 0);
+	pageinterval = 0;
+	a->lastcheck = SYSM_TIMEDOUT;
+	a->contacted = TRUE;
+	a->lastcontacted = 100;
+	do_tree_periodic(999);
+	assert(pages == 0);
+	do_tree_periodic(1000);
+	assert(pages == 1);
+	free_tree(currenthead);
+}
+
 int main(void)
 {
+	myname = "alerts-test";
+	do_syslog = FALSE;
+	set_defaults();
 	test_outage(0);
 	test_outage(1);
+	test_options();
 	puts("alerts: all checks passed");
 	return 0;
 }

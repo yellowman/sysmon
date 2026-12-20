@@ -580,7 +580,7 @@ void update_globs_from_parser()
 	{
 		dnslog = parser_i_dnslog;
 	}
-	if (parser_pageinterval != NULL)
+	if (parser_i_pageinterval >= 0)
 	{
 		pageinterval = parser_i_pageinterval;
 	}

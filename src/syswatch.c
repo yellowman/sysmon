@@ -2123,8 +2123,9 @@ void walk_periodic_page_checks(struct graph_elements *here, time_t now)
 	int effective_pageinterval = (here->data->pageinterval == -1) ?
 		pageinterval : here->data->pageinterval;
 
-	if (((now - here->data->lastcontacted) > (effective_pageinterval*60)) &&
-		(here->data->contacted))
+	if (effective_pageinterval > 0 && here->data->contacted &&
+	    here->data->lastcheck != SYSM_OK &&
+	    now - here->data->lastcontacted >= effective_pageinterval * 60LL)
 	{
 		page_someone(here->data, SYSM_CONTACT_DOWN, now);
 	}
@@ -2209,11 +2210,8 @@ void do_tree_periodic(time_t now)
 	/* walk tree and check for now valid dns entries */
 	periodic_rewalk(currenthead, now, 0);
 
-	/* walk tree and check for time to repage about sites */
-	if (pageinterval != 0)
-	{
-		periodic_page(now);
-	}
+	/* Individual hosts can enable reminders with the global timer off. */
+	periodic_page(now);
 }
 
 

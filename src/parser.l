@@ -22,7 +22,6 @@ char *parser_type = NULL;
 int  parser_i_type = 0;
 char *parser_port;
 int  parser_i_port = 0;
-char *parser_numfailures = NULL;
 int parser_i_numfailures = -1;
 int parser_obj_i_numfailures = -1;
 char *parser_minnumfailures = NULL;
@@ -117,9 +116,8 @@ int parser_i_dnsexpire;
 char *parser_dnsexpire = NULL;
 int parser_i_dnslog;
 char *parser_dnslog = NULL;
-int parser_i_pageinterval;
+int parser_i_pageinterval = -1;
 int parser_obj_i_pageinterval = -1;
-char *parser_pageinterval = NULL;
 int parser_i_maxqueued;
 char *parser_maxqueued = NULL;
 int parser_showupalso; /*  */
@@ -986,55 +984,42 @@ config\ dnslog\ [^;]+{WS}*;          {
     print_err(0, "dnslog : %s/%d ", parser_dnslog, parser_i_dnslog); 
 };
 
-config\ pageinterval\ [^;]+;          {
-  /* Search for extra newlines that are not being counted */
+(config[ \t]+)?(pageinterval|numfailures)[ \t]+[^;]*; {
+  /* The web UI writes bare object options. Older files also put
+     "config" inside objects. Neither form changes the global defaults. */
+  char *key = yytext;
+  int prefixed = strncmp(key, "config", 6) == 0;
+  char *start, *end;
+  long value;
+  int interval;
+
   fixup_lineno();
-
-  parser_pos1 = strrchr( yytext, ' ' );
-  if (parser_pos1 == NULL)
+  if (prefixed)
+    key += 6 + strspn(key + 6, " \t");
+  interval = strncmp(key, "pageinterval", 12) == 0;
+  start = key + strcspn(key, " \t");
+  errno = 0;
+  value = strtol(start, &end, 10);
+  if (end == start || errno == ERANGE || value > INT_MAX ||
+      value < (interval ? 0 : 1) || end[strspn(end, " \t")] != ';' ||
+      (!prefixed && parser_name == NULL))
   {
-	print_err(1, "missing space/value on line %d in %s", line_no, current_parsing_filename);
-	break;
+    print_err(1, "Invalid %s in %s line %d",
+        interval ? "pageinterval" : "numfailures",
+        current_parsing_filename, line_no);
+    badconfig = TRUE;
   }
-  parser_pos1=parser_pos1+1;
-  parser_pos2 = strchr( parser_pos1, ';' );
-  if (parser_pos2 == NULL)
+  else if (parser_name != NULL)
   {
-	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
-	break;
+    if (interval)
+      parser_obj_i_pageinterval = (int)value;
+    else
+      parser_obj_i_numfailures = (int)value;
   }
-
-  if (parser_pageinterval != NULL)
-  {
-        FREE(parser_pageinterval);
-	parser_i_pageinterval = -1;
-  }
-  parser_pageinterval = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_pageinterval");
-
-  strncpy( parser_pageinterval, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_pageinterval[ parser_pos2 - parser_pos1 ] = '\0';
-
-  /* If we are inside an object, apply this information only to this object */
-  if (parser_name != NULL)
-  {
-        parser_obj_i_pageinterval = atol(parser_pageinterval);
-        if (parser_obj_i_pageinterval < 0)
-        {
-          print_err(1, "Invalid per-object pageinterval specified in %s line %d",
-                  current_parsing_filename, line_no);
-          parser_obj_i_pageinterval = -1; /* Revert to use global */
-        }
-  } else {
-    parser_i_pageinterval = atol(parser_pageinterval);
-    if (parser_i_pageinterval < 0)
-    {
-          print_err(1, "Invalid pageinterval specified in %s line %d",
-                  current_parsing_filename, line_no);
-    }
-    parser_obj_i_pageinterval = -1;
-    if (debug)
-      print_err(0, "pageinterval : %s/%d ", parser_pageinterval, parser_i_pageinterval);
-  }
+  else if (interval)
+    parser_i_pageinterval = (int)value;
+  else
+    parser_i_numfailures = (int)value;
 };
 
 config\ maxqueued\ [^;]+;          {
@@ -1073,54 +1058,6 @@ config\ maxqueued\ [^;]+;          {
   }
   if (debug)
     print_err(0, "maxqueued : %s/%d ", parser_maxqueued, parser_i_maxqueued); 
-};
-
-config\ numfailures\ [^;]+;          {
-  /* Search for extra newlines that are not being counted */
-  fixup_lineno();
-
-  parser_pos1 = strrchr( yytext, ' ' );
-  if (parser_pos1 == NULL)
-  {
-	print_err(1, "missing space/value on line %d in %s", line_no, current_parsing_filename);
-	break;
-  }
-  parser_pos1=parser_pos1+1;
-  parser_pos2 = strchr( parser_pos1, ';' );
-  if (parser_pos2 == NULL)
-  {
-	print_err(1, "misbalanced quotes on line %d in %s", line_no, current_parsing_filename);
-	break;
-  }
-
-  if (parser_numfailures != NULL)
-  {
-        FREE(parser_numfailures);
-	parser_i_numfailures = -1;
-  }
-  parser_numfailures = MALLOC((parser_pos2-parser_pos1)+1, "parse.l:parser_numfailures");
-
-  strncpy( parser_numfailures, parser_pos1, parser_pos2 - parser_pos1 );
-  parser_numfailures[ parser_pos2 - parser_pos1 ] = '\0';
-
-  parser_i_numfailures = atol(parser_numfailures);
-  if (parser_i_numfailures == -1)
-  {
-	print_err(1, "Invalid numfailures specified in %s line %d", 
-		current_parsing_filename, line_no);
-  }
-  /* If we are inside an object, apply this information
-   * only to this object
-   */
-  if (parser_name != NULL)
-  {
-	parser_obj_i_numfailures = parser_i_numfailures;
-  } else {
-	parser_obj_i_numfailures = -1;
-  }
-  if (debug)
-    print_err(0, "numfailures : %s/%d ", parser_numfailures, parser_i_numfailures);
-
 };
 
 config\ minnumfailures\ [^;]+;          {
@@ -3037,11 +2974,14 @@ also-notify\ [^;]+;   {
 	if (debug)
 		print_err(0, "close object: %s", yytext);
 	add_object();
+	parser_obj_i_numfailures = -1;
+	parser_obj_i_pageinterval = -1;
   }
 
 }
 
 .            {
+	badconfig = TRUE;
 	print_err(1, "Unknown information %c found in line %s:%d", yytext[0], current_parsing_filename, line_no);
 }
 
@@ -3516,19 +3456,9 @@ void add_object()
 			new_ele->value->data->pktloss_history_hours = PKTLOSS_DEFAULT_HISTORY;
 			new_ele->value->data->pktloss_last_check = 0;
 		}
-		if (parser_numfailures != NULL)
-		{
-			if (parser_obj_i_numfailures == -1)
-			{
-				new_ele->value->data->max_down = parser_i_numfailures;
-			} else {
-				new_ele->value->data->max_down = parser_obj_i_numfailures;
-			}
-		} else {
-			new_ele->value->data->max_down = numfailures;
-		}
-		/* clear it since this is a per-obj setting */
-		parser_obj_i_numfailures = -1;
+		new_ele->value->data->max_down = parser_obj_i_numfailures >= 0 ?
+			parser_obj_i_numfailures :
+			(parser_i_numfailures >= 0 ? parser_i_numfailures : numfailures);
 
 		/* If snmp test and configured oid, use it */
 		if ((parser_i_type == SYSM_TYPE_SNMP) && (parser_oid != NULL))
@@ -3739,8 +3669,6 @@ void initalize_parser()
 		FREE(parser_type);
 	if (parser_port != NULL)
 		FREE(parser_port);
-	if (parser_numfailures != NULL)
-		FREE(parser_numfailures);
 	if (parser_desc != NULL)
 		FREE(parser_desc);
         if (parser_group != NULL)
@@ -3805,8 +3733,6 @@ void initalize_parser()
 		FREE(parser_dnsexpire);
 	if (parser_dnslog != NULL)
 		FREE(parser_dnslog);
-	if (parser_pageinterval != NULL)
-		FREE(parser_pageinterval);
 	if (parser_maxqueued != NULL)
 		FREE(parser_maxqueued);
 	if (parser_eq != NULL)
@@ -3841,7 +3767,7 @@ void initalize_parser()
 	parser_type = NULL;
 	parser_port = NULL;
 	parser_i_port = 0;
-	parser_numfailures = NULL;
+	parser_i_numfailures = -1;
 	parser_desc = NULL;
 	parser_group = NULL;
 	parser_dns_query = NULL;
@@ -3885,8 +3811,7 @@ void initalize_parser()
 	parser_obj_i_numfailures = -1;
 	parser_dnsexpire = NULL;
 	parser_dnslog = NULL;
-	parser_pageinterval = NULL;
-	parser_obj_i_pageinterval = -1;
+	parser_i_pageinterval = -1;
 	parser_maxqueued = NULL;
 	parser_showupalso = FALSE;
 	parser_nologconnects = FALSE;

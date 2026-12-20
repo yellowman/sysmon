@@ -867,7 +867,6 @@ extern char *parser_type;
 extern int  parser_i_type;
 extern char *parser_port;
 extern int  parser_i_port;
-extern char *parser_numfailures;
 extern int parser_i_numfailures;
 extern char *parser_minnumfailures;
 extern int parser_i_minnumfailures;
@@ -923,7 +922,6 @@ extern int parser_i_dnslog;
 extern char *parser_dnslog;
 extern int parser_i_pageinterval;
 extern int parser_obj_i_pageinterval;
-extern char *parser_pageinterval;
 extern int parser_i_maxqueued;
 extern char *parser_maxqueued;
 extern int parser_showupalso; /*  */
