@@ -797,9 +797,32 @@ void print_err (int output, const char *fmt, ...)
 	}
 }
 
+/* Keep the startup descriptor across setuid. Reopen only when the
+ * configured path changes or the file is rotated. */
+static int log_descriptor(const char *path)
+{
+	static int fd = -1;
+	struct stat current, target;
+
+	if (fd >= 0) {
+		if (fstat(fd, &current) == 0 && lstat(path, &target) == 0 &&
+		    current.st_dev == target.st_dev && current.st_ino == target.st_ino)
+			return fd;
+		close(fd);
+	}
+	fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC |
+	    O_NOFOLLOW | O_NONBLOCK, 0640);
+	if (fd >= 0 && (fstat(fd, &current) < 0 || !S_ISREG(current.st_mode))) {
+		close(fd);
+		fd = -1;
+		errno = EINVAL;
+	}
+	return fd;
+}
+
 void	syslogmsg(char *message, time_t now)
 {
-	FILE *fh;
+	int fd;
 	struct tm *tm_val;
 	char buff[256];
 
@@ -824,14 +847,15 @@ void	syslogmsg(char *message, time_t now)
 		   showed up under valgrind rather than as a crash. */
 		if (log_file == NULL)
 			return;
-		fh = fopen(log_file, "a+");
-		if (fh != NULL)
-		{
+		fd = log_descriptor(log_file);
+		if (fd >= 0) {
 			tm_val = localtime(&now);
-			strftime(buff, 250, "%b %d %Y-%T", tm_val);
-			fprintf(fh, "%s : %s\n", buff, message);
-			fclose(fh);
+			strftime(buff, sizeof(buff), "%b %d %Y-%T", tm_val);
+			if (dprintf(fd, "%s : %s\n", buff, message) >= 0)
+				return;
 		}
+		syslog(LOG_DAEMON | LOG_ERR, "Cannot append to %s (%s): %s",
+		    log_file, strerror(errno), message);
 	} else {
         	openlog(myname, LOG_NDELAY, facility);
 	        syslog(3, message, strlen(message));
