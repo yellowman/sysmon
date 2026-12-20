@@ -46,7 +46,7 @@ type daemon struct {
 	reader *bufio.Reader
 
 	mu       sync.Mutex
-	site     string // "local" until the daemon says otherwise
+	site     string // immutable identity from the agent handshake
 	siteDesc string
 	info     models.DaemonInfo
 	lastErr  string
@@ -1473,33 +1473,28 @@ func (d *daemon) staleHosts() []models.HostStatus {
 	return out
 }
 
-// fetchSite asks the daemon for its identity. Failure is not an error:
-// "local" is the right answer for a daemon that has never been told it is
-// part of a fleet.
-func fetchSite(conn net.Conn, reader *bufio.Reader) (name, desc string) {
-	name = "local"
-
+// SITE supplies optional display metadata. The agent handshake already
+// established the site key. A partial reply must never rename a daemon:
+// its next reconnect would add a second copy alongside its stale hosts.
+func fetchSiteDescription(conn net.Conn, reader *bufio.Reader) (string, error) {
 	if _, err := conn.Write([]byte("SITE\n")); err != nil {
-		return name, ""
+		return "", err
 	}
+	var desc string
 	for {
 		line, err := reader.ReadString('\n')
+		if err != nil {
+			return "", err
+		}
 		trimmed := strings.TrimSpace(line)
-
 		if strings.HasPrefix(trimmed, "444") || strings.HasPrefix(trimmed, "403") {
-			return name, ""
+			return "", nil // older daemon without SITE
 		}
 		if strings.HasPrefix(trimmed, "333") {
-			return name, desc
-		}
-		if v, ok := xmlField(trimmed, "SiteName"); ok && v != "" {
-			name = v
+			return desc, nil
 		}
 		if v, ok := xmlField(trimmed, "SiteDescription"); ok {
 			desc = v
-		}
-		if err != nil {
-			return name, desc
 		}
 	}
 }
@@ -1591,8 +1586,6 @@ func (s *Service) fetchStatus(d *daemon) (status *models.SysmonStatus, err error
 		return nil, err
 	}
 
-	// Attribution for the session log. Until the SITE exchange below
-	// answers, this is last cycle's name ("local" on first contact).
 	site := d.siteName()
 
 	// One socket, two users. A config delivery has to have the
@@ -1695,15 +1688,14 @@ func (s *Service) fetchStatus(d *daemon) (status *models.SysmonStatus, err error
 	}
 	s.sessionLog.Log(site, "MODE xml", resp.Message, false, "")
 
-	// Who is this daemon? The answer becomes the first half of every
-	// object name we store, so it has to be known before any object is
-	// built. An older daemon that does not know SITE reports "local",
-	// which is exactly what a single-box install wants anyway.
-	daemonInfo.Site, daemonInfo.SiteDesc = fetchSite(conn, reader)
+	daemonInfo.Site = site
+	daemonInfo.SiteDesc, err = fetchSiteDescription(conn, reader)
+	if err != nil {
+		return nil, fmt.Errorf("SITE: %w", err)
+	}
 	d.mu.Lock()
-	d.site, d.siteDesc = daemonInfo.Site, daemonInfo.SiteDesc
+	d.siteDesc = daemonInfo.SiteDesc
 	d.mu.Unlock()
-	site = daemonInfo.Site
 
 	// Step 2: Get list of ALL objects with STATAL command
 	// CRITICAL: Use STATAL (not STATO or STAT) because:

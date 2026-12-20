@@ -21,10 +21,12 @@ type fakeSysmond struct {
 	site    string
 	objects []string
 
-	mu   sync.Mutex
-	dark bool     // stop answering, as a daemon that fell off the network does
-	live net.Conn // the connection it dialled in on
-	vers int      // how many times VERS has been asked
+	mu       sync.Mutex
+	dropSite bool
+	down     bool
+	dark     bool     // stop answering, as a daemon that fell off the network does
+	live     net.Conn // the connection it dialled in on
+	vers     int      // how many times VERS has been asked
 }
 
 func (f *fakeSysmond) versCount() int {
@@ -105,6 +107,12 @@ func (f *fakeSysmond) session(conn net.Conn) {
 		case cmd == "MODE xml":
 			fmt.Fprintf(conn, "333 xml enabled\r\n")
 		case cmd == "SITE":
+			f.mu.Lock()
+			drop := f.dropSite
+			f.mu.Unlock()
+			if drop {
+				return
+			}
 			fmt.Fprintf(conn, "<SiteName>%s</SiteName>\r\n", f.site)
 			fmt.Fprintf(conn, "<SiteDescription>%s the site</SiteDescription>\r\n", f.site)
 			fmt.Fprintf(conn, "333 ok\r\n")
@@ -121,7 +129,14 @@ func (f *fakeSysmond) session(conn net.Conn) {
 			fmt.Fprintf(conn, "<Object>%s</Object>\r\n", name)
 			fmt.Fprintf(conn, "<HostName>%s.example.net</HostName>\r\n", name)
 			fmt.Fprintf(conn, "<ObjectType>ping</ObjectType>\r\n")
-			fmt.Fprintf(conn, "<ObjectLastcheckState>0</ObjectLastcheckState>\r\n")
+			f.mu.Lock()
+			down := f.down
+			f.mu.Unlock()
+			if down {
+				fmt.Fprint(conn, "<ObjectLastcheckState>1</ObjectLastcheckState>\r\n<ObjectContacted>1</ObjectContacted>\r\n")
+			} else {
+				fmt.Fprint(conn, "<ObjectLastcheckState>0</ObjectLastcheckState>\r\n")
+			}
 			fmt.Fprintf(conn, "</ObjectStatus>\r\n")
 		case cmd == "QUIT":
 			return
@@ -265,4 +280,47 @@ func TestNeverReachedSiteContributesNothing(t *testing.T) {
 	if len(status.Hosts) != 1 {
 		t.Errorf("saw %d hosts, want just the one reachable site's", len(status.Hosts))
 	}
+}
+
+func TestDisconnectDuringSiteDoesNotReplayOutage(t *testing.T) {
+	svc := NewService()
+	box := startFakeSysmond(t, "branch", "router")
+	connect(t, svc, box)
+	defer box.goDark()
+	poll := func(want string, transitions int) {
+		t.Helper()
+		status, err := svc.fetchFleet()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(status.Hosts) != 1 || status.SitesTotal != 1 {
+			t.Fatalf("one router after reconnect: got %d sites and %d hosts", status.SitesTotal, len(status.Hosts))
+		}
+		h := status.Hosts[0]
+		if h.ObjectName != "branch:router" || h.OverallStatus != want {
+			t.Fatalf("unexpected host %s: %s", h.ObjectName, h.OverallStatus)
+		}
+		if events := svc.storeSnapshotLocked(status); len(events) != transitions {
+			t.Fatalf("got %d transitions, want %d", len(events), transitions)
+		}
+	}
+	poll("OK", 0)
+	box.mu.Lock()
+	box.dropSite = true
+	box.mu.Unlock()
+	poll("OK", 0)
+	box.mu.Lock()
+	box.dropSite = false
+	box.down = true
+	box.mu.Unlock()
+	connect(t, svc, box)
+	poll("CRITICAL", 1)
+	for i := 0; i < 5; i++ {
+		poll("CRITICAL", 0)
+	}
+	box.mu.Lock()
+	box.down = false
+	box.mu.Unlock()
+	poll("OK", 1)
+	poll("OK", 0)
 }
