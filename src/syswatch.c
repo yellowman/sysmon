@@ -1458,7 +1458,7 @@ void service_checks(time_t now)
 
 }
 
-void fast_cleanup_checks()
+void fast_cleanup_checks(void)
 {
 	struct monitorent *here, *next;
 	/* cleanup checks, and shut them down asap */
@@ -2016,9 +2016,6 @@ do_watch(char *cmdname, int listenport, char *myhostname)
 
 		if (gotsighup)
 		{
-			/* Kill all checks currently pending */
-			fast_cleanup_checks();
-
 			/* do all the fun stuff */
 			if (debug)
 			{
@@ -2028,8 +2025,7 @@ do_watch(char *cmdname, int listenport, char *myhostname)
 			   delivery swaps the current generation, a rollback swaps
 			   it back, and a revert drops it and returns to the seed.
 			   Ask rather than remember. */
-			hupdata = sync_after_sighup(currenthead,
-				(char *)confgen_active_config());
+			hupdata = sync_after_sighup(currenthead, NULL);
 
 			currenthead = hupdata;
 			/* Must do this to avoid qsort having out of bounds issues
@@ -2379,28 +2375,21 @@ int main(int argc, char **argv)
 		exit(0);
 	}
 
+	if (badconfig || currenthead == NULL || configed_root == NULL)
+	{
+		print_err(1, "Configuration rejected. No monitoring changes applied.");
+		exit(1);
+	}
 	not_started_yet = FALSE;
-
 	update_count();
 
 	if (ckconfigonly)
 	{
-		if (badconfig)
-		{
-			print_err(1, "Configuration file failed parsing, will not (re)load config file");
-			exit(1);
-		}
 		if (send_reload_sig)
 		{
 			signal_ourselves(SIGHUP);
 		}
 		exit(0);
-	}
-
-	if (currenthead == NULL)
-	{
-		print_err(1, "main: currenthead == NULL - nothing to monitor, exiting");
-		exit(1);
 	}
 
 	/*

@@ -46,6 +46,66 @@ static void test_outage(int alternate)
 	assert(host.last_recovery == 112 && host.totaldown == 9);
 }
 
+static void test_reload(void)
+{
+	const char *valid = "root = \"a\";\nobject a {\n ip \"127.0.0.1\";\n"
+	    " type tcp;\n port 1;\n desc \"updated\";\n};\n";
+	const char *invalid[] = {
+		NULL, "", "root = \"missing\";\n",
+		"root = \"missing\";\nobject a {\n ip \"127.0.0.1\";\n type ping;\n};\n",
+		"object b {\n ip \"127.0.0.1\";\n type ping;\n};\n",
+		"object b {\n type tcp;\n};\n",
+		"object b {\n ip \"127.0.0.1\";\n};\n",
+		"object b {\n ip \"127.0.0.1\";\n type ping;\n queuetime 0;\n};\n",
+		"object b {\n ip \"127.0.0.1\";\n type ping;\n contact_on typo;\n};\n",
+		"object b {\n",
+		"include \"/nonexistent/sysmon-missing-include\";\n"
+	};
+	struct graph_elements *root = configed_root;
+	struct hostinfo *a = root->data;
+	char path[] = "/tmp/sysmon-reload.XXXXXXXX";
+	char original[PATH_MAX];
+	int fd = mkstemp(path);
+	size_t i;
+	FILE *file;
+
+	assert(fd >= 0);
+	close(fd);
+	unlink(path);
+	snprintf(original, sizeof(original), "%s", confset_path(0));
+	a->acked = TRUE;
+	a->downct = 7;
+	/* Keep one pending check while trying each rejected configuration. */
+	queue_check(a, root->unique_name);
+	assert(numqueued == 1);
+	for (i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) {
+		if (invalid[i]) {
+			file = fopen(path, "w");
+			assert(file);
+			if (i >= 5) fputs(valid, file);
+			fputs(invalid[i], file);
+			assert(fclose(file) == 0);
+		}
+		struct all_elements_list *result = sync_after_sighup(currenthead, path);
+		assert(result == currenthead && badconfig);
+		assert(parser_head == currenthead && configed_root == root);
+		assert(find_object_by_name("a")->data == a);
+		assert(a->acked && a->downct == 7 && a->queued && numqueued == 1);
+		assert(confset_count() == 1 && !strcmp(confset_path(0), original));
+	}
+	file = fopen(path, "w");
+	assert(file);
+	fputs(valid, file);
+	assert(fclose(file) == 0);
+	currenthead = sync_after_sighup(currenthead, path);
+	unlink(path);
+	assert(!badconfig && numqueued == 0 && parser_head == currenthead);
+	a = configed_root->data;
+	assert(!strcmp((char *)a->message, "updated"));
+	assert(a->acked && a->downct == 7);
+	assert(a->queuetime == DEFAULT_QUEUETIME && a->pageinterval == -1);
+}
+
 static void test_options(void)
 {
 	char path[] = "/tmp/sysmon-options.XXXXXXXX";
@@ -94,6 +154,7 @@ static void test_options(void)
 	assert(pages == 0);
 	do_tree_periodic(1000);
 	assert(pages == 1);
+	test_reload();
 	free_tree(currenthead);
 }
 

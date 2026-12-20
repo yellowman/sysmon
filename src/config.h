@@ -1093,6 +1093,9 @@ struct confgen_file {
 #define CONFGEN_MAX_PAYLOAD (8 * 1024 * 1024)
 
 void confset_reset(void);
+void confset_begin_reload(void);
+void confset_finish_reload(bool);
+void fast_cleanup_checks(void);
 void confset_record(const char *, const char *);
 int confset_count(void);
 const char *confset_name(int);

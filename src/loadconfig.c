@@ -627,23 +627,50 @@ void update_globs_from_parser()
 struct all_elements_list *sync_after_sighup(struct all_elements_list *oldhead, char *cnffile)
 
 {
-	struct all_elements_list *newhead = NULL;
-	
-	if (debug)
-	{
-		print_err(0, "entering sync_after_sighup");
-	}
+	struct all_elements_list *newhead;
+	struct graph_elements *oldroot = configed_root;
+	struct spawn_def *oldspawns = spawn_defs_head;
+	int oldmax = max_numnei, oldfacility = facility;
+	int oldrefresh = parser_html_refresh;
+	char *oldformat = parser_dateformat;
+	bool oldheartbeat = heartbeat;
 
-	/* load the config file */
+	/* loadconfig uses the parser's globals for lookup. Keep the running
+	 * graph and its pending checks intact until the candidate is usable. */
+	confset_begin_reload();
+	parser_dateformat = NULL;
+	spawn_defs_head = NULL;
+	if (cnffile == NULL)
+		cnffile = (char *)confgen_active_config();
 	newhead = loadconfig(cnffile);
-	if (badconfig)
+	if (badconfig || newhead == NULL || configed_root == NULL)
 	{
-		print_err(1, "New configuration file is invalid.  Will not use it");
+		print_err(1, "Reload rejected. Keeping the running configuration.");
 		free_tree(newhead);
-		return currenthead;
+		free_spawn_defs();
+		spawn_defs_head = oldspawns;
+		parser_head = oldhead;
+		configed_root = oldroot;
+		max_numnei = oldmax;
+		facility = oldfacility;
+		heartbeat = oldheartbeat;
+		parser_html_refresh = oldrefresh;
+		if (parser_dateformat != NULL)
+			FREE(parser_dateformat);
+		parser_dateformat = oldformat;
+		confset_finish_reload(FALSE);
+		return oldhead;
 	}
 
-        update_globs_from_parser();
+	confset_finish_reload(TRUE);
+	if (oldformat != NULL)
+		FREE(oldformat);
+	struct spawn_def *newspawns = spawn_defs_head;
+	spawn_defs_head = oldspawns;
+	free_spawn_defs();
+	spawn_defs_head = newspawns;
+	fast_cleanup_checks();
+	update_globs_from_parser();
 
         if (max_numnei > maxqueued && (!quiet))
         {
@@ -937,12 +964,14 @@ struct all_elements_list *loadconfig(char *cfg_path)
 	FILE *file_to_parse = NULL;
 	struct all_elements_list *root = NULL;
 
+	badconfig = FALSE;
 	/* Open the file */
 	file_to_parse = fopen(cfg_path, "r");
 
 	if (file_to_parse == NULL)
 	{
-		perror(cfg_path);
+		print_err(1, "Cannot open config %s: %s", cfg_path, strerror(errno));
+		badconfig = TRUE;
 		return NULL;
 	}
 
@@ -971,6 +1000,10 @@ struct all_elements_list *loadconfig(char *cfg_path)
 
 	/* parse with lex scanner */
 	sysmon_conf_yylex();
+	if (parser_block_open() || ferror(file_to_parse)) {
+		print_err(1, "Incomplete configuration in %s at line %d", cfg_path, line_no);
+		badconfig = TRUE;
+	}
 
 	/* build the adjencies */
 	max_numnei = 0;
@@ -985,6 +1018,11 @@ struct all_elements_list *loadconfig(char *cfg_path)
 	root=parser_head;
 
 	configed_root = find_object_by_name(parser_root);
+	if (root == NULL || configed_root == NULL) {
+		print_err(1, "%s: %s", cfg_path, root == NULL ?
+		    "no monitoring objects" : "missing or undefined root object");
+		badconfig = TRUE;
+	}
 
 	/* Free generic variables */
 	free_sets();

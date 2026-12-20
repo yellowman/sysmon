@@ -81,7 +81,7 @@
  */
 #define GEN_ORDER_FILE ".order"
 
-static struct {
+static struct config_entry {
 	char *name;
 	char *path;
 	bool flat; /* name is a plain filename, so this file can be managed */
@@ -123,6 +123,45 @@ void confset_reset(void)
 		confset[i].path = NULL;
 	}
 	confset_n = 0;
+}
+
+/* The lexer builds a new file list while loading includes. Keep ownership
+ * of the running list until the replacement tree has passed validation. */
+static struct config_entry previous_files[CONFSET_MAX];
+static int previous_count;
+static unsigned long previous_generation;
+static char previous_main[PATH_MAX], previous_active[PATH_MAX];
+
+void confset_begin_reload(void)
+{
+	previous_count = confset_n;
+	memcpy(previous_files, confset, sizeof(confset));
+	memset(confset, 0, sizeof(confset));
+	confset_n = 0;
+	previous_generation = running_generation;
+	memcpy(previous_main, gen_mainname, sizeof(gen_mainname));
+	memcpy(previous_active, gen_active, sizeof(gen_active));
+}
+
+void confset_finish_reload(bool accepted)
+{
+	int i;
+
+	if (accepted) {
+		for (i = 0; i < previous_count; i++) {
+			FREE(previous_files[i].name);
+			FREE(previous_files[i].path);
+		}
+	} else {
+		confset_reset();
+		memcpy(confset, previous_files, sizeof(confset));
+		confset_n = previous_count;
+		running_generation = previous_generation;
+		memcpy(gen_mainname, previous_main, sizeof(gen_mainname));
+		memcpy(gen_active, previous_active, sizeof(gen_active));
+	}
+	previous_count = 0;
+	memset(previous_files, 0, sizeof(previous_files));
 }
 
 /*
