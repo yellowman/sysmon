@@ -21,6 +21,7 @@
 
 #ifdef HAVE_TLS
 
+#include <poll.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
 #include <openssl/x509v3.h>
@@ -169,6 +170,123 @@ static bool tls_setup_ctx(const char *cafile)
 	return TRUE;
 }
 
+/* One monotonic budget for TCP, TLS and the initial greeting. */
+#define SETUP_MS 5000
+
+static long long monotonic_ms(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0)
+		return -1;
+	return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static int wait_ready(int fd, short events, long long deadline)
+{
+	struct pollfd pfd = { fd, events, 0 };
+	long long now;
+	int n;
+
+	for (;;) {
+		now = monotonic_ms();
+		if (now < 0)
+			return -1;
+		if (now >= deadline) {
+			errno = ETIMEDOUT;
+			return -1;
+		}
+		n = poll(&pfd, 1, (int)(deadline - now));
+		if (n > 0)
+			return 0; /* Retry the operation to get the socket error. */
+		if (n < 0 && errno != EINTR)
+			return -1;
+	}
+}
+
+static int dial(int fd, struct sockaddr_in *name, long long deadline)
+{
+	int error = 0;
+	socklen_t len = sizeof(error);
+
+	if (fcntl(fd, F_SETFL, O_NONBLOCK) < 0)
+		return -1;
+	if (connect(fd, (struct sockaddr *)name, sizeof(*name)) == 0)
+		return 0;
+	if (errno != EINPROGRESS || wait_ready(fd, POLLOUT, deadline) < 0 ||
+	    getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &len) < 0)
+		return -1;
+	if (error == 0)
+		return 0;
+	errno = error;
+	return -1;
+}
+
+enum setup_op { HANDSHAKE, SEND_HELLO, READ_REPLY };
+
+static int setup_io(SSL *ssl, enum setup_op op, char *buf, int len,
+    long long deadline)
+{
+	int n, error;
+	long long now;
+
+	for (;;) {
+		now = monotonic_ms();
+		if (now < 0 || now >= deadline) {
+			errno = ETIMEDOUT;
+			return -1;
+		}
+		ERR_clear_error();
+		errno = 0;
+		if (op == HANDSHAKE)
+			n = SSL_connect(ssl);
+		else if (op == SEND_HELLO)
+			n = SSL_write(ssl, buf, len);
+		else
+			n = SSL_read(ssl, buf, len);
+		if (n > 0)
+			return n;
+		error = SSL_get_error(ssl, n);
+		if (error != SSL_ERROR_WANT_READ && error != SSL_ERROR_WANT_WRITE) {
+			if (error != SSL_ERROR_SYSCALL || errno == 0)
+				errno = EIO;
+			return -1;
+		}
+		if (wait_ready(SSL_get_fd(ssl),
+		    error == SSL_ERROR_WANT_READ ? POLLIN : POLLOUT, deadline) < 0)
+			return -1;
+	}
+}
+
+/* Read exactly one line so any subsequent command stays in TLS. */
+static int exchange_hello(SSL *ssl, char *hello, char *reply, size_t size,
+    long long deadline)
+{
+	size_t used = 0;
+	int n, left = strlen(hello);
+
+	while (left > 0) {
+		n = setup_io(ssl, SEND_HELLO, hello, left, deadline);
+		if (n < 0)
+			return -1;
+		hello += n;
+		left -= n;
+	}
+	while (used + 1 < size) {
+		if (setup_io(ssl, READ_REPLY, reply + used, 1, deadline) < 0)
+			return -1;
+		if (reply[used] == '\n') {
+			if (used && reply[used - 1] == '\r')
+				used--;
+			reply[used] = '\0';
+			return 0;
+		}
+		used++;
+	}
+	errno = EMSGSIZE;
+	return -1;
+}
+
 /*
  * tls_connect - dial an aggregator and complete the handshake.
  *
@@ -176,12 +294,15 @@ static bool tls_setup_ctx(const char *cafile)
  * the table, so from here on sendline() and getline_tcp() speak TLS on it
  * without knowing they do.
  */
-int tls_connect(const char *host, int port, const char *cafile)
+int tls_connect(const char *host, int port, const char *cafile,
+    char *hello, char *reply, size_t size)
 {
 	struct my_hostent *hp;
 	struct sockaddr_in name;
 	X509_VERIFY_PARAM *param;
 	SSL *ssl;
+	long long start, deadline;
+	struct timeval timeout = { SETUP_MS / 1000, 0 };
 	int fd;
 
 	if (!tls_setup_ctx(cafile))
@@ -206,7 +327,9 @@ int tls_connect(const char *host, int port, const char *cafile)
 	name.sin_port = htons(port);
 	memcpy((char *)&name.sin_addr, (char *)hp->my_h_addr_v4, hp->h_length_v4);
 
-	if (connect(fd, (struct sockaddr *)&name, sizeof(name)) == -1)
+	start = monotonic_ms();
+	deadline = start + SETUP_MS;
+	if (start < 0 || dial(fd, &name, deadline) < 0)
 	{
 		print_err(1, "tlsio: cannot reach aggregator %s:%d: %s",
 			host, port, strerror(errno));
@@ -273,8 +396,9 @@ int tls_connect(const char *host, int port, const char *cafile)
 		return -1;
 	}
 
-	if (SSL_connect(ssl) != 1)
+	if (setup_io(ssl, HANDSHAKE, NULL, 0, deadline) < 0)
 	{
+		int saved = errno;
 		long v = SSL_get_verify_result(ssl);
 
 		if (v != X509_V_OK)
@@ -282,6 +406,7 @@ int tls_connect(const char *host, int port, const char *cafile)
 			print_err(1, "tlsio: aggregator %s certificate rejected: %s",
 				host, X509_verify_cert_error_string(v));
 		} else {
+			print_err(1, "tlsio: handshake failed: %s", strerror(saved));
 			tls_log_error("SSL_connect");
 		}
 		SSL_free(ssl);
@@ -289,6 +414,17 @@ int tls_connect(const char *host, int port, const char *cafile)
 		return -1;
 	}
 
+	/* Existing client protocol expects blocking I/O. Bound individual
+	 * socket waits there too, including the final shutdown write. */
+	if (exchange_hello(ssl, hello, reply, size, deadline) < 0 ||
+	    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0 ||
+	    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) < 0 ||
+	    fcntl(fd, F_SETFL, 0) < 0) {
+		print_err(1, "tlsio: aggregator setup failed: %s", strerror(errno));
+		SSL_free(ssl);
+		close(fd);
+		return -1;
+	}
 	tls_register(fd, ssl);
 	print_err(0, "tlsio: connected to %s:%d (%s)", host, port, SSL_get_version(ssl));
 	return fd;
@@ -345,9 +481,11 @@ int tls_write(int fd, const void *buf, int len) { return (int)write(fd, buf, (si
 void tls_forget(int fd) { (void)fd; }
 void tls_disconnect(int fd) { if (fd >= 0) close(fd); }
 
-int tls_connect(const char *host, int port, const char *cafile)
+int tls_connect(const char *host, int port, const char *cafile,
+    char *hello, char *reply, size_t size)
 {
 	(void)host; (void)port; (void)cafile;
+	(void)hello; (void)reply; (void)size;
 	print_err(1, "config aggregator: this sysmond was built without TLS support");
 	return -1;
 }

@@ -1079,7 +1079,7 @@ int sendline(int , char *);
 
 /* tlsio.c - TLS on the aggregator link only; every other descriptor looks
    itself up, finds nothing, and behaves exactly as it always has. */
-int tls_connect(const char *, int, const char *);
+int tls_connect(const char *, int, const char *, char *, char *, size_t);
 void tls_disconnect(int);
 void tls_forget(int);
 int tls_pending(int);

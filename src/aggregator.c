@@ -42,26 +42,24 @@ static int agg_backoff = 0;
  * while the config authkey still authenticates sysmon-web to this daemon
  * when it asks for CONF. Two directions, two credentials, on purpose.
  */
-static bool aggregator_announce(int fd)
+static int aggregator_connect(void)
 {
 	char line[TEMPBUF_SIZE];
 	char reply[NETWORK_LINE_SIZE];
 
-	snprintf(line, sizeof(line), "HELLO %s %s",
+	int fd, len;
+
+	len = snprintf(line, sizeof(line), "HELLO %s %s\r\n",
 		sitename != NULL ? sitename : "local",
 		aggregator_token != NULL ? aggregator_token : "");
-
-	if (sendline(fd, line) == -1)
-	{
-		print_err(1, "aggregator: could not send HELLO");
-		return FALSE;
+	if (len < 0 || (size_t)len >= sizeof(line)) {
+		print_err(1, "aggregator: HELLO exceeds line limit");
+		return -1;
 	}
-
-	if (getline_tcp(fd, reply) != 0)
-	{
-		print_err(1, "aggregator: no answer to HELLO");
-		return FALSE;
-	}
+	fd = tls_connect(aggregator_host, aggregator_port, aggregator_ca,
+	    line, reply, sizeof(reply));
+	if (fd < 0)
+		return -1;
 
 	if (strncmp(reply, "333", 3) != 0)
 	{
@@ -69,10 +67,11 @@ static bool aggregator_announce(int fd)
 		   what came back rather than retrying in silence forever. */
 		print_err(1, "aggregator: %s:%d refused this daemon: %s",
 			aggregator_host, aggregator_port, reply);
-		return FALSE;
+		tls_disconnect(fd);
+		return -1;
 	}
 
-	return TRUE;
+	return fd;
 }
 
 /*
@@ -161,19 +160,16 @@ void aggregator_poll(time_t now)
 	if (now < agg_next_try)
 		return;
 
-	fd = tls_connect(aggregator_host, aggregator_port, aggregator_ca);
-	if (fd == -1 || !aggregator_announce(fd))
+	fd = aggregator_connect();
+	if (fd == -1)
 	{
-		if (fd != -1)
-			tls_disconnect(fd);
-
 		/* Back off, but keep trying: the aggregator being down is a
 		   normal condition and this daemon has nothing else to do
 		   about it. */
 		agg_backoff = agg_backoff == 0 ? AGG_BACKOFF_MIN : agg_backoff * 2;
 		if (agg_backoff > AGG_BACKOFF_MAX)
 			agg_backoff = AGG_BACKOFF_MAX;
-		agg_next_try = now + agg_backoff;
+		agg_next_try = time(NULL) + agg_backoff;
 		return;
 	}
 
